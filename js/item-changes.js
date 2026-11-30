@@ -3,6 +3,7 @@
 (() => {
   const config = window.TaskTrackerConfig;
   const supabaseLib = window.supabase;
+  const csv = window.TaskTrackerCsv;
   if (!config || !supabaseLib) throw new Error("Item Changes configuration failed to load.");
 
   const client = supabaseLib.createClient(config.supabaseUrl, config.supabasePublishableKey, {
@@ -206,26 +207,87 @@
     }
   }
 
+  function requestQueryArgs(limit = PAGE_SIZE, offset = pageOffset) {
+    return {
+      p_session_token: sessionToken,
+      p_search: $("filter-search").value.trim() || null,
+      p_status: activeStatus,
+      p_category_code: $("filter-category").value || null,
+      p_owner_employee_id: activeOwnerMode ? null : ($("filter-owner").value || null),
+      p_owner_mode: activeOwnerMode,
+      p_waiting_on_code: $("filter-waiting").value || null,
+      p_limit: limit,
+      p_offset: offset
+    };
+  }
+
   async function loadRequests() {
     setMessage("");
     $("request-body").innerHTML = '<tr><td colspan="11" class="empty">Loading Change Requests...</td></tr>';
     try {
-      const data = await rpc("get_item_change_requests", {
-        p_session_token: sessionToken,
-        p_search: $("filter-search").value.trim() || null,
-        p_status: activeStatus,
-        p_category_code: $("filter-category").value || null,
-        p_owner_employee_id: activeOwnerMode ? null : ($("filter-owner").value || null),
-        p_owner_mode: activeOwnerMode,
-        p_waiting_on_code: $("filter-waiting").value || null,
-        p_limit: PAGE_SIZE,
-        p_offset: pageOffset
-      });
+      const data = await rpc("get_item_change_requests", requestQueryArgs(PAGE_SIZE, pageOffset));
       requests = data?.requests || [];
       totalCount = Number(data?.total_count || 0);
       renderRequestTable();
     } catch (error) {
       $("request-body").innerHTML = `<tr><td colspan="11" class="empty">${esc(error.message || String(error))}</td></tr>`;
+    }
+  }
+
+  async function exportChangeRequestHistory() {
+    if (!csv) throw new Error("CSV export is unavailable.");
+    const button = $("export-history");
+    const originalText = button.textContent;
+    button.disabled = true;
+    try {
+      const exportRows = [];
+      let offset = 0;
+      let expectedTotal = null;
+
+      while (expectedTotal === null || offset < expectedTotal) {
+        button.textContent = expectedTotal === null
+          ? "Preparing Export..."
+          : `Exporting ${Math.min(offset + 1, expectedTotal)}-${Math.min(offset + 250, expectedTotal)} of ${expectedTotal}...`;
+
+        const data = await rpc("get_item_change_requests", requestQueryArgs(250, offset));
+        const batch = Array.isArray(data?.requests) ? data.requests : [];
+        if (expectedTotal === null) expectedTotal = Number(data?.total_count || 0);
+        exportRows.push(...batch);
+        if (!batch.length) break;
+        offset += batch.length;
+      }
+
+      if (!exportRows.length) throw new Error("There are no Change Requests matching the current filters.");
+
+      const headers = [
+        "Request ID","Date","Submitted By","Items","Item Internal IDs","Category","Description",
+        "Progress","Status","Owner","Waiting On","Last Activity","Confirmed Holds","Tentative Holds"
+      ];
+      const values = exportRows.map((r) => {
+        const items = Array.isArray(r.items) ? r.items : [];
+        return [
+          r.request_number,
+          dateOnly(r.created_at),
+          r.submitted_by_name,
+          items.map((item) => item.item_name).filter(Boolean).join("; "),
+          items.map((item) => item.internal_id).filter((value) => value !== null && value !== undefined && value !== "").join("; "),
+          r.category_name,
+          r.description,
+          `${Number(r.closed_count || 0)}/${Number(r.item_count || 0)} Resolved`,
+          labelStatus(r.parent_status),
+          r.owner_name || "Unassigned",
+          r.waiting_on_name || "None",
+          dateTime(r.last_activity_at),
+          Number(r.confirmed_hold_count || 0),
+          Number(r.tentative_hold_count || 0)
+        ];
+      });
+
+      csv.download("item-change-request-history.csv", headers, values);
+      setMessage(`Exported ${exportRows.length} Change Request${exportRows.length === 1 ? "" : "s"} matching the current filters.`, "success");
+    } finally {
+      button.disabled = false;
+      button.textContent = originalText;
     }
   }
 
@@ -821,6 +883,7 @@
   $("close-drawer").addEventListener("click", closeDrawer);
   $("drawer-overlay").addEventListener("click", closeDrawer);
   $("refresh-list").addEventListener("click", () => { pageOffset = 0; loadRequests(); });
+  $("export-history").addEventListener("click", () => exportChangeRequestHistory().catch(showError));
   $("filter-category").addEventListener("change", () => { pageOffset = 0; loadRequests(); });
   $("filter-owner").addEventListener("change", () => { activeOwnerMode = null; document.querySelectorAll(".quick-filter").forEach((b) => b.classList.remove("active")); activeStatus = "ACTIVE"; pageOffset = 0; loadRequests(); });
   $("filter-waiting").addEventListener("change", () => { pageOffset = 0; loadRequests(); });
