@@ -17,7 +17,7 @@
 .bulk-bar{display:flex;gap:6px;align-items:end;flex-wrap:wrap;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;padding:6px;margin-bottom:6px}.bulk-count{font-weight:950;color:#1e40af;min-width:82px;padding:6px 0;font-size:10px}.bulk-bar .field select{min-width:225px}
 .info{font-size:10px;color:#475569;background:#f8fafc;border-top:1px solid #dbe3ef;padding:7px 8px;margin-top:5px}.info-details{font-size:9px;color:#475569;border:1px solid #dbe3ef;border-radius:7px;margin-bottom:6px;background:#f8fafc}.info-details summary{cursor:pointer;font-weight:850;padding:5px 8px}.review-banner{font-size:9px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:7px;padding:5px 7px;margin-bottom:6px}
 .table-wrap{overflow:auto;border:1px solid #cbd5e1;border-radius:8px;height:calc(100vh - 300px);min-height:520px;max-height:78vh}.order-table{border-collapse:collapse;background:#fff;min-width:2700px;width:100%}.order-table th,.order-table td{padding:7px 8px;border-bottom:1px solid #dbe3ef;border-right:1px solid #eef2f7;text-align:left;font-size:11.5px;vertical-align:middle;white-space:nowrap}.order-table th{background:#1e293b;color:#fff;position:sticky;top:0;z-index:3;font-weight:900;cursor:pointer}.order-table th.no-sort{cursor:default}.order-table tbody tr:nth-child(even) td{background:#fbfdff}.order-table tbody tr{cursor:pointer}.order-table tbody tr:hover td{outline:1px solid rgba(37,99,235,.13);outline-offset:-1px}.duplicate td[data-doc]{background:#fff1f2!important;font-weight:900}.hidden-row td{opacity:.52}.pending-change td:first-child{box-shadow:inset 4px 0 #f59e0b}.num{text-align:right!important;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}
-.select-cell{text-align:center!important;width:56px;min-width:56px}.customer-cell{white-space:normal!important;line-height:1.22;width:205px;max-width:205px;min-width:205px}.constraint-cell{white-space:normal!important;line-height:1.22;width:300px;max-width:300px;min-width:300px}.item-cell{min-width:185px}.status-select{height:31px!important;min-width:205px;border:1px solid #94a3b8!important;font-size:10.5px;font-weight:800;padding:3px 6px!important}.status-select:disabled{background:#f1f5f9;color:#64748b}
+.select-cell{text-align:center!important;width:56px;min-width:56px}.customer-cell{white-space:normal!important;line-height:1.22;width:205px;max-width:205px;min-width:205px}.constraint-cell{white-space:normal!important;line-height:1.22;width:300px;max-width:300px;min-width:300px}.item-cell{min-width:185px}.status-select{height:31px!important;min-width:205px;border:1px solid #94a3b8!important;font-size:10.5px;font-weight:800;padding:3px 6px!important}.status-select:disabled{background:#f1f5f9;color:#64748b}.item-hold-cell{text-align:center!important;min-width:82px}.item-hold-pill{display:inline-block;border-radius:999px;padding:3px 7px;background:#fef3c7;color:#92400e;font-weight:950;font-size:9px;border:1px solid #f59e0b}
 .availability-cell{background:#b6d7a8!important;color:#000!important;font-weight:950}.maxbuild-cell{background:#000!important;color:#fff!important;font-weight:950}.wip-cell{background:#ffff00!important;color:#000!important;font-weight:950}
 .status-reallocate{background:#d9ead3!important;color:#000!important}.status-ready{background:#b6d7a8!important;color:#000!important}.status-printed{background:#00ff00!important;color:#000!important}.status-gwo{background:#f6b26b!important;color:#000!important}.status-pwo{background:#ffff00!important;color:#000!important}.status-cosmetic{background:#ff0000!important;color:#000!important}.status-scrp{background:#fff!important;color:#000!important}.status-stalled{background:#fff!important;color:#000!important}.status-hold{background:#ff00ff!important;color:#000!important}.status-oos-review{background:#d9d2e9!important;color:#000!important}.status-oos-proc{background:#00ffff!important;color:#000!important}.status-oos-cs{background:#cfe2f3!important;color:#000!important}.status-oos-component{background:#c27ba0!important;color:#000!important}.status-oos-packaging{background:#ea9999!important;color:#000!important}.status-cancel{background:#fff!important;color:#000!important}
 .pager{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-top:6px}.pager-actions{display:flex;gap:6px}body.focus-mode .metrics,body.focus-mode .review-banner,body.focus-mode .info-details{display:none}body.focus-mode .brand p{display:none}body.focus-mode .topbar{margin-bottom:5px}body.focus-mode .table-wrap{height:calc(100vh - 205px);max-height:none;min-height:620px}
@@ -65,6 +65,7 @@
           <div class="field"><label>Dashboard Status</label><select id="dashboard-status-filter"><option value="">All Dashboard Statuses</option></select></div>
           <div class="field"><label>Item Status</label><select id="item-status-filter"><option value="">All Item Statuses</option></select></div>
           <div class="field"><label>Sales Order Type</label><select id="type-filter"><option value="">All Types</option></select></div>
+          <div class="field"><label>Item Hold</label><select id="item-hold-filter"><option value="">All Items</option><option value="ON_HOLD">On Hold</option><option value="NOT_ON_HOLD">Not On Hold</option></select></div>
         </div>
         <div class="tool-group">
           <button id="focus-table" class="secondary" type="button">⛶ Focus Table</button>
@@ -81,6 +82,7 @@
         <button class="secondary" type="button" data-quick="STUCK">Item Status Stuck &gt;5 Days</button>
         <button class="secondary" type="button" data-quick="LATE">Late Orders</button>
         <button class="secondary" type="button" data-quick="DUPLICATES">Multiple-Line Orders</button>
+        <button class="secondary" type="button" data-quick="ITEM_HOLD">Item: On Hold</button>
         <button class="secondary" type="button" data-quick="RESET">Reset Quick Filter</button>
       </div>
 
@@ -99,7 +101,7 @@
       <div id="review-info" class="review-banner"></div>
       <details class="info-details">
         <summary>Dashboard status rules / help</summary>
-        <div class="info"><strong>Dashboard Status</strong> is the live master calculation from current NetSuite and production data. <strong>Item Status</strong> is the operational decision you manage. Manual Item Status updates reset Item Status Date. A manual override is preserved while its Dashboard Status is unchanged; when the underlying Dashboard Status changes, the review can move the Item Status again. <strong>On Hold Review</strong> stays locked until you manually change it. <strong>SCRP</strong> and <strong>Cosmetic Rejection</strong> are protected from normal manual changes, but Administrators may override them when needed.</div>
+        <div class="info"><strong>Dashboard Status</strong> is the live master calculation from current NetSuite and production data. <strong>Item Status</strong> is the operational decision you manage. <strong>Item Hold</strong> comes directly from confirmed Item Change Log operational holds and is informational only; it does not change Dashboard Status or Item Status. Manual Item Status updates reset Item Status Date. A manual override is preserved while its Dashboard Status is unchanged; when the underlying Dashboard Status changes, the review can move the Item Status again. <strong>On Hold Review</strong> stays locked until you manually change it. <strong>SCRP</strong> and <strong>Cosmetic Rejection</strong> are protected from normal manual changes, but Administrators may override them when needed.</div>
       </details>
 
       <div class="table-wrap">
@@ -156,7 +158,7 @@
 <script src="js/config.js"></script>
 <script src="js/task-tracker-navigation.js?v=shipping-team-main-route-20260928-2"></script>
 <script src="js/csv-export.js?v=sales-order-dashboard-review-20260918-2"></script>
-<script src="js/sales-order-dashboard.js?v=temporary-review-hide-20261120-2"></script>
+<script src="js/sales-order-dashboard.js?v=item-hold-filter-20261130-1"></script>
 <script src="js/employee-signout.js?v=trusted-device-20260925-1"></script>
 <script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
 </body>
