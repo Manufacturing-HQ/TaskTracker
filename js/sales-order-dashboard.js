@@ -34,6 +34,7 @@
     {key:"effective_sales_order_type",label:"Sales Order Type"},
     {key:"item_status_date",label:"Item Status Date",type:"date"},
     {key:"item_name",label:"Item",type:"item"},
+    {key:"is_item_on_hold",label:"Item Hold",type:"hold"},
     {key:"customer_name",label:"Customer",type:"customer"},
     {key:"quantity",label:"Quantity",type:"num"},
     {key:"amount",label:"Amount",type:"money"},
@@ -221,6 +222,7 @@
     if(quickFilter==="PRODUCTION") return row.dashboard_status==="Production Review";
     if(quickFilter==="LATE") return row.shipment_timeline_status==="Late";
     if(quickFilter==="DUPLICATES") return Boolean(row.is_duplicate_order);
+    if(quickFilter==="ITEM_HOLD") return Boolean(row.is_item_on_hold);
     if(quickFilter==="STUCK"){
       return row.reviewed &&
         Number(row.status_age_days||0)>5 &&
@@ -234,18 +236,21 @@
     const dashboardStatus=$("dashboard-status-filter").value;
     const itemStatus=$("item-status-filter").value;
     const type=$("type-filter").value;
+    const itemHold=$("item-hold-filter").value;
 
     const filtered=rows.filter(row=>{
       if(temporarilyHidden.has(keyOf(row))) return false;
       if(dashboardStatus&&row.dashboard_status!==dashboardStatus) return false;
       if(itemStatus&&row.item_status!==itemStatus) return false;
       if(type&&row.effective_sales_order_type!==type) return false;
+      if(itemHold==="ON_HOLD"&&!row.is_item_on_hold) return false;
+      if(itemHold==="NOT_ON_HOLD"&&row.is_item_on_hold) return false;
       if(!matchesQuick(row)) return false;
 
       if(search){
         const hay=[
           row.document_number,row.item_name,row.customer_name,row.effective_sales_order_type,
-          row.dashboard_status,row.item_status,row.order_status,row.fulfillment_status,row.constraint_text
+          row.dashboard_status,row.item_status,row.order_status,row.fulfillment_status,row.constraint_text,row.item_hold_reason
         ].map(v=>String(v??"").toLowerCase()).join(" ");
         if(!hay.includes(search)) return false;
       }
@@ -297,6 +302,14 @@
     if(col.type==="num"||col.type==="available"||col.type==="maxbuild"||col.type==="wip") return num(row[col.key],2);
     if(col.type==="money") return money(row[col.key]);
     if(col.type==="status") return statusSelectHtml(row);
+    if(col.type==="hold"){
+      if(!row.is_item_on_hold) return "—";
+      const title=[
+        row.item_hold_reason||"Item is currently on hold",
+        row.item_hold_date?("Hold date: "+dateText(row.item_hold_date)):""
+      ].filter(Boolean).join(" · ");
+      return '<span class="item-hold-pill" title="'+esc(title)+'">On Hold</span>';
+    }
     if(col.type==="constraint") return esc(row.constraint_text||"—");
     return esc(row[col.key]||"—");
   }
@@ -306,6 +319,7 @@
     if(["num","money","available","maxbuild","wip"].includes(col.type)) classes.push("num");
     if(col.type==="select") classes.push("select-cell");
     if(col.type==="customer") classes.push("customer-cell");
+    if(col.type==="hold") classes.push("item-hold-cell");
     if(col.type==="constraint") classes.push("constraint-cell");
     if(col.type==="item") classes.push("item-cell");
     if(col.type==="available") classes.push("availability-cell");
@@ -562,14 +576,14 @@
     if(!csv) throw new Error("CSV export is unavailable.");
 
     const headers=[
-      "Date","Ship Date","Document Number","Sales Order Type","Item Status Date","Item","Customer",
+      "Date","Ship Date","Document Number","Sales Order Type","Item Status Date","Item","Item On Hold","Hold Reason","Hold Date","Customer",
       "Quantity","Amount","Quantity Committed","Quantity Picked","Quantity Packed","Item Status",
       "Free Available New Wall","Max Build","Work Orders In Progress","Constraint","Priority Back Order",
       "Order Status","Fulfillment Status","Print Date"
     ];
     const values=data.map(r=>[
       dateText(r.order_date),dateText(r.ship_date),r.document_number,r.effective_sales_order_type,
-      dateText(r.item_status_date),r.item_name,r.customer_name,r.quantity,r.amount,
+      dateText(r.item_status_date),r.item_name,r.is_item_on_hold?"Yes":"No",r.item_hold_reason||"",dateText(r.item_hold_date),r.customer_name,r.quantity,r.amount,
       r.quantity_committed,r.quantity_picked,r.quantity_packed,r.item_status,
       r.item_available_new_wall,r.max_build_quantity,r.work_orders_in_progress,r.constraint_text,
       r.priority_requirement,r.order_status,r.fulfillment_status,dateText(r.print_date)
@@ -585,6 +599,7 @@
     const live=detailData?.live||{};
     const workflow=detailData?.workflow||null;
     const events=Array.isArray(detailData?.events)?detailData.events:[];
+    const dashboardRow=detailKey?rowByKey(detailKey.id+"|"+detailKey.key):null;
     const itemStatus=workflow?.item_status||live.calculated_status||"—";
 
     $("detail-title").textContent=(live.document_number||workflow?.document_number||"Sales Order")+" · "+(live.item_name||workflow?.item_name||"Item");
@@ -608,6 +623,9 @@
       detailBox("Max Build",esc(num(live.max_build_quantity,2))),
       detailBox("Work Orders In Progress",esc(num(live.work_orders_in_progress,2))),
       detailBox("Priority Back Order",esc(num(live.priority_requirement,2))),
+      detailBox("Item Hold",dashboardRow?.is_item_on_hold?'<span class="item-hold-pill">On Hold</span>':"No"),
+      detailBox("Hold Date",esc(dateText(dashboardRow?.item_hold_date))),
+      detailBox("Hold Reason",esc(dashboardRow?.item_hold_reason||"—")),
       detailBox("Constraint",esc(live.constraint_text||"—")),
       detailBox("Order Status",esc(live.order_status||"—")),
       detailBox("Fulfillment Status",esc(live.fulfillment_status||"—")),
@@ -734,7 +752,7 @@
   }
 
   $("search").addEventListener("input",()=>{page=1;renderTable();});
-  ["dashboard-status-filter","item-status-filter","type-filter"].forEach(id=>{
+  ["dashboard-status-filter","item-status-filter","type-filter","item-hold-filter"].forEach(id=>{
     $(id).addEventListener("change",()=>{page=1;renderTable();});
   });
 
