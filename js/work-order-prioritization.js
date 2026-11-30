@@ -31,6 +31,7 @@
 
   const allColumns = [
     {key:"priority_rank",label:"Priority #",numeric:true,width:78,locked:true},
+    {key:"priority_backorder_quantity",label:"Priority BO Qty",numeric:true,width:105,locked:true},
     {key:"demand_coverage_percent",label:"Demand Coverage %",numeric:true,width:118,locked:true},
     {key:"work_order_date",label:"Date",date:true,width:92},
     {key:"document_number",label:"Doc #",width:86,locked:true},
@@ -210,6 +211,16 @@
 
   function cellHtml(row,col) {
     if (col.key==="priority_rank") return '<strong>'+num(row.priority_rank,0)+'</strong>';
+    if (col.key==="priority_backorder_quantity") {
+      const qty=Number(row.priority_backorder_quantity||0);
+      if (!(qty>0)) return "—";
+      const title=[
+        "Combined Priority Backorder: "+num(row.priority_backorder_total,2),
+        "Finished On Hand: "+num(row.priority_assembly_on_hand,2),
+        "Priority Production Need: "+num(row.priority_production_need,2)
+      ].join(" · ");
+      return '<span class="priority-bo" title="'+esc(title)+'">'+num(qty,2)+'</span>';
+    }
     if (col.key==="demand_coverage_percent") {
       return row.demand_coverage_percent===null || row.demand_coverage_percent===undefined
         ? '<span class="muted">No Demand</span>'
@@ -322,7 +333,7 @@
 
     const includeBuilder=$("filter-operation").value==="Pending QC";
     const headers=[
-      "Priority #","Demand Coverage %","Date","Doc #","WO Type","Job Type","Item","Qty",
+      "Priority #","Priority BO Qty","Demand Coverage %","Date","Doc #","WO Type","Job Type","Item","Qty",
       "Operation","Op Time","Usage","Build Type"
     ];
     if (includeBuilder) headers.push("Build Employee");
@@ -330,7 +341,7 @@
 
     const values=data.map((r)=>{
       const row=[
-        r.priority_rank,r.demand_coverage_percent,r.work_order_date,r.document_number,
+        r.priority_rank,r.priority_backorder_quantity,r.demand_coverage_percent,r.work_order_date,r.document_number,
         r.work_order_type,r.work_order_job_type,r.item_name,r.quantity,r.operation_in_progress,
         r.operation_started_date,r.usage_classification,r.build_type
       ];
