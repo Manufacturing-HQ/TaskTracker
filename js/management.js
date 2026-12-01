@@ -184,6 +184,7 @@
       : "Use the navigation for Attendance Audit, Task Tracker Audit, Task Queue, Attendance / Employee Summary, QA, Training, and Reporting.";
     $("queue-heading").textContent = supervisor ? "Pending Supervisor Task Queue" : "Operations Task Queue";
     $("qa-link").hidden = !management;
+    $("audit-history-link").hidden = role !== "Administrator";
   }
 
   function viewLabels(view) {
