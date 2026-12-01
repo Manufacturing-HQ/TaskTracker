@@ -19,7 +19,7 @@
   style.textContent=`
     .history-summary-wide{display:block!important;padding:0!important;overflow:auto}.history-main-grid{display:grid;grid-template-columns:100px 120px minmax(180px,1.5fr) 120px 130px minmax(180px,1.4fr) 85px minmax(200px,1.5fr) 110px 110px minmax(180px,1.4fr) minmax(180px,1.4fr) 115px 115px 115px;min-width:1900px}.history-cell{padding:11px 10px;border-right:1px solid #e2e8f0;overflow:hidden}.history-cell:last-child{border-right:0}.history-cell .hlabel{display:block;font-size:10px;color:#64748b;text-transform:uppercase;font-weight:900;margin-bottom:5px}.history-cell .hvalue{font-size:12px;font-weight:700;white-space:normal;overflow-wrap:anywhere}.history-errors-stack>div{margin-bottom:3px}.history-errors-stack>div:last-child{margin-bottom:0}
     .qa-edit-history{font-size:12px;white-space:nowrap}.qa-history-errors>div{margin-bottom:4px}.qa-history-errors>div:last-child{margin-bottom:0}.qa-table .qa-person-col{white-space:nowrap}.qa-table .qa-comments-col{width:160px;max-width:180px;white-space:normal;overflow-wrap:anywhere}
-    .productive-status{display:inline-flex;padding:4px 8px;border-radius:999px;font-size:10px;font-weight:900;background:#dbeafe;color:#1e40af}.productive-status.excluded{background:#fee2e2;color:#991b1b}.productive-status.returned{background:#ffedd5;color:#9a3412}.productive-status.paused{background:#fef3c7;color:#92400e}.productive-status.active{background:#dcfce7;color:#166534}.manual-qa-badge{display:inline-flex;margin-top:5px;padding:4px 7px;border-radius:999px;background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:900}.history-qa-excluded-note{margin-bottom:10px;padding:10px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#991b1b;font-size:12px;font-weight:800}
+    .productive-status{display:inline-flex;padding:4px 8px;border-radius:999px;font-size:10px;font-weight:900;background:#dbeafe;color:#1e40af}.productive-status.excluded{background:#fee2e2;color:#991b1b}.productive-status.returned{background:#ffedd5;color:#9a3412}.productive-status.paused{background:#fef3c7;color:#92400e}.productive-status.active{background:#dcfce7;color:#166534}.productive-return-action{white-space:nowrap;font-size:11px;padding:6px 8px}.history-return-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.68);display:grid;place-items:center;padding:20px;z-index:1250}.history-return-modal{width:min(560px,96vw);background:#fff;border:2px solid #64748b;border-radius:16px;padding:20px;box-shadow:0 24px 70px rgba(15,23,42,.35)}.history-return-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}.history-return-grid>div{border:1px solid #dbe3ef;border-radius:9px;padding:9px;background:#f8fafc}.history-return-grid span{display:block;font-size:10px;font-weight:900;text-transform:uppercase;color:#64748b;margin-bottom:4px}.history-return-modal textarea{width:100%;min-height:90px;border:1px solid #94a3b8;border-radius:9px;padding:9px 10px;resize:vertical}.history-return-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}.history-return-note{font-size:12px;color:#475569;background:#f8fafc;border:1px solid #dbe3ef;border-radius:9px;padding:10px;margin:10px 0}.manual-qa-badge{display:inline-flex;margin-top:5px;padding:4px 7px;border-radius:999px;background:#ede9fe;color:#5b21b6;font-size:10px;font-weight:900}.history-qa-excluded-note{margin-bottom:10px;padding:10px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#991b1b;font-size:12px;font-weight:800}
     .qa-history-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.68);display:grid;place-items:center;padding:20px;z-index:1200}.qa-history-modal{width:min(900px,97vw);max-height:94vh;overflow:auto;background:#fff;border:2px solid #64748b;border-radius:16px;padding:20px}.qa-history-edit-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.qa-history-edit-grid .full{grid-column:1/-1}.qa-history-edit-grid label{display:block;font-size:12px;font-weight:800;margin-bottom:5px}.qa-history-edit-grid input,.qa-history-edit-grid select,.qa-history-edit-grid textarea{width:100%;border:1px solid #94a3b8;border-radius:9px;padding:9px 10px;background:#fff}.qa-history-edit-grid textarea{min-height:90px}.qa-history-item-results{max-height:180px;overflow:auto;border:1px solid #cbd5e1;border-radius:9px;margin-top:6px}.qa-history-item-result{display:block;width:100%;border:0;border-bottom:1px solid #e2e8f0;background:#fff;padding:9px;text-align:left}.qa-history-error-groups{display:grid;gap:10px}.qa-history-error-group{border:1px solid #e2e8f0;border-radius:10px;padding:10px}.qa-history-error-row{display:grid;grid-template-columns:1fr 100px;gap:10px;align-items:center;padding:5px 0}.qa-history-edit-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}.qa-history-total{padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;background:#f8fafc;font-size:12px;font-weight:800}
     @media(max-width:760px){.qa-history-edit-grid{grid-template-columns:1fr}.qa-history-edit-grid .full{grid-column:auto}}
   `;
@@ -52,8 +52,76 @@
     $("productive-item-filter").innerHTML='<option value="">All Items</option>'+items.map(r=>`<option value="${esc(r.item_id)}">${esc(r.item_name)}${r.internal_id?" · "+esc(r.internal_id):""}</option>`).join("");
   }
 
+  function canReturnFromProductiveHistory(row){
+    return Boolean(
+      setup?.viewer?.is_management
+      && row?.entry_source!=="QA_MANUAL"
+      && ["In Progress","Paused","Blocked"].includes(String(row?.job_status||""))
+    );
+  }
+
+  function openReturnForReassignment(row){
+    if(!canReturnFromProductiveHistory(row)) throw new Error("This Job is not eligible to be returned for reassignment.");
+    const backdrop=document.createElement("div");
+    backdrop.className="history-return-backdrop";
+    const status=String(row.job_status||"");
+    const behavior=status==="In Progress"
+      ? "The employee's current active session will be stopped at the time you return the Job. No replacement session will be created."
+      : "This Job will move directly to Returned. No Task Tracker session will be started, so no Tracker Minutes will be added.";
+    backdrop.innerHTML=`<div class="history-return-modal">
+      <h2 style="margin:0">Return for Reassignment</h2>
+      <div class="history-return-note">${esc(behavior)}</div>
+      <div class="history-return-grid">
+        <div><span>Employee</span><strong>${esc(row.employee_name||"—")}</strong></div>
+        <div><span>Current Status</span><strong>${esc(status||"—")}</strong></div>
+        <div><span>Job #</span><strong>${esc(row.job_number||"—")}</strong></div>
+        <div><span>Work Order</span><strong>${esc(row.work_order_number||"—")}</strong></div>
+        <div style="grid-column:1/-1"><span>Item</span><strong>${esc(row.item_name||"—")}</strong></div>
+      </div>
+      <label style="display:block;font-size:12px;font-weight:800;margin-bottom:5px">Comment <span style="font-weight:500;color:#64748b">(recommended)</span></label>
+      <textarea id="history-return-comments" placeholder="Why is this Job being returned for reassignment?"></textarea>
+      <div id="history-return-message" class="msg" hidden></div>
+      <div class="history-return-actions">
+        <button type="button" class="ghost" id="history-return-cancel">Cancel</button>
+        <button type="button" class="primary" id="history-return-confirm">Return Job</button>
+      </div>
+    </div>`;
+    document.body.appendChild(backdrop);
+    const modal=backdrop.querySelector(".history-return-modal");
+    const cancel=modal.querySelector("#history-return-cancel");
+    const confirmButton=modal.querySelector("#history-return-confirm");
+    const comments=modal.querySelector("#history-return-comments");
+    const message=modal.querySelector("#history-return-message");
+    const close=()=>backdrop.remove();
+    cancel.onclick=close;
+    backdrop.addEventListener("click",(event)=>{if(event.target===backdrop)close();});
+    confirmButton.onclick=async()=>{
+      if(!window.confirm(`Return Job #${row.job_number} for reassignment?\n\nAssigned employee: ${row.employee_name}\nCurrent status: ${row.job_status}`)) return;
+      confirmButton.disabled=true;
+      cancel.disabled=true;
+      message.hidden=true;
+      try{
+        const result=await rpc("return_history_job_for_reassignment",{
+          p_session_token:sessionToken,
+          p_job_id:row.job_id,
+          p_comments:comments.value.trim()||null
+        });
+        close();
+        msg(`Job #${result?.job_number||row.job_number} returned for reassignment by ${result?.performed_by_name||setup?.viewer?.employee_name||"management"}.`,"success");
+        await loadProductive();
+      }catch(error){
+        message.textContent=error.message||String(error);
+        message.dataset.type="error";
+        message.hidden=false;
+        confirmButton.disabled=false;
+        cancel.disabled=false;
+      }
+    };
+  }
+
   function renderProductive(data){
     const rows=data?.records||[];
+    const showActions=Boolean(setup?.viewer?.is_management);
     const body=rows.map(r=>{
       const excluded=!!r.qa_excluded_from_totals;
       const statusText=r.qa_status||r.job_status||"—";
@@ -70,9 +138,22 @@
       const productivityText=excluded?"Excluded":r.is_completed?pct(r.productivity_percent):"—";
       const expectedText=excluded?"Excluded":min(r.expected_minutes);
       const manualQa=r.entry_source==="QA_MANUAL"?'<div><span class="manual-qa-badge">Manual QA Entry</span></div>':"";
-      return `<tr data-productive-job-id="${esc(r.job_id)}" data-entry-source="${esc(r.entry_source||"")}"><td>${fmtDate(r.activity_date)}<div class="subtle">${r.is_completed?"Completed":"Latest activity"}</div></td><td><strong>${esc(r.employee_name||"—")}</strong><div class="subtle">${esc(r.department||"")}</div>${manualQa}${workerNote}</td><td>${esc(r.job_number||"—")}</td><td><strong>${esc(r.item_name||"—")}</strong><div class="subtle">${esc(r.internal_id||"")}</div></td><td>${esc(r.work_order_number||"—")}</td><td>${esc(r.job_type||"—")}</td><td>${esc(r.assigned_quantity??"—")}</td><td>${min(r.actual_minutes)}</td><td>${expectedText}</td><td>${productivityText}</td><td>${status}${exclusion}</td><td style="white-space:normal;min-width:180px">${esc(r.comments||"—")}</td></tr>`;
+      const action=showActions
+        ? `<td class="history-productive-action-cell">${canReturnFromProductiveHistory(r)?`<button type="button" class="ghost productive-return-action" data-return-job-id="${esc(r.job_id)}">Return for Reassignment</button>`:"—"}</td>`
+        : "";
+      return `<tr data-productive-job-id="${esc(r.job_id)}" data-entry-source="${esc(r.entry_source||"")}"><td>${fmtDate(r.activity_date)}<div class="subtle">${r.is_completed?"Completed":"Latest activity"}</div></td><td><strong>${esc(r.employee_name||"—")}</strong><div class="subtle">${esc(r.department||"")}</div>${manualQa}${workerNote}</td><td>${esc(r.job_number||"—")}</td><td><strong>${esc(r.item_name||"—")}</strong><div class="subtle">${esc(r.internal_id||"")}</div></td><td>${esc(r.work_order_number||"—")}</td><td>${esc(r.job_type||"—")}</td><td>${esc(r.assigned_quantity??"—")}</td><td>${min(r.actual_minutes)}</td><td>${expectedText}</td><td>${productivityText}</td><td>${status}${exclusion}</td><td style="white-space:normal;min-width:180px">${esc(r.comments||"—")}</td>${action}</tr>`;
     }).join("");
-    $("productive-table").innerHTML=`<div class="table-wrap"><table><thead><tr><th>Activity Date</th><th>Employee</th><th>Job #</th><th>Item</th><th>Work Order</th><th>Job Type</th><th>Qty</th><th>Tracked Time</th><th>Expected</th><th>Productivity</th><th>Status</th><th>Comments</th></tr></thead><tbody>${body||'<tr><td colspan="12" class="empty">No Productive jobs match these filters.</td></tr>'}</tbody></table></div>`;
+    const actionHead=showActions?"<th>Actions</th>":"";
+    const columnCount=showActions?13:12;
+    $("productive-table").innerHTML=`<div class="table-wrap"><table><thead><tr><th>Activity Date</th><th>Employee</th><th>Job #</th><th>Item</th><th>Work Order</th><th>Job Type</th><th>Qty</th><th>Tracked Time</th><th>Expected</th><th>Productivity</th><th>Status</th><th>Comments</th>${actionHead}</tr></thead><tbody>${body||`<tr><td colspan="${columnCount}" class="empty">No Productive jobs match these filters.</td></tr>`}</tbody></table></div>`;
+    if(showActions){
+      $("productive-table").querySelectorAll("[data-return-job-id]").forEach((button)=>{
+        button.addEventListener("click",()=>{
+          const row=rows.find((candidate)=>String(candidate.job_id)===String(button.dataset.returnJobId));
+          if(row) openReturnForReassignment(row);
+        });
+      });
+    }
     renderPager("productive",data?.total_count||0,productiveOffset);
   }
 
