@@ -230,6 +230,12 @@
     return Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: digits }) : escapeHtml(value);
   }
 
+  function hoursWorked(minutes) {
+    if (minutes === null || minutes === undefined || minutes === "") return null;
+    const value = Number(minutes);
+    return Number.isFinite(value) ? (value / 60).toFixed(2) : null;
+  }
+
   function formatPercent(value) {
     if (value === null || value === undefined || value === "") return "—";
     const n = Number(value);
@@ -352,12 +358,12 @@
     const daily = mode === "daily";
     const headers = daily
       ? ["Date","Employee","Department","Supervisor","Tracker Min","Productive Min","NP Min","Worked Min","Completed Jobs","Completed Qty","Expected Min","Productivity","Efficiency","Unaccounted Min","QA Reviewed","Errors","Error Rate"]
-      : ["Week Ending","Employee","Department","Supervisor","First Activity","Last Activity","Tracker Min","Productive Min","NP Min","Worked Min","Completed Jobs","Completed Qty","Expected Min","Productivity","Efficiency","Unaccounted Min","QA Reviewed","Errors","Error Rate"];
+      : ["Week Ending","Employee","Department","Supervisor","First Activity","Last Activity","Tracker Min","Productive Min","NP Min","Worked Min","Hours Worked","Completed Jobs","Completed Qty","Expected Min","Productivity","Efficiency","Unaccounted Min","QA Reviewed","Errors","Error Rate"];
 
     const body = rows.map((r) => {
       const cells = daily
         ? [r.work_date,r.employee_name,r.department,r.supervisor_name,formatNumber(r.tracker_minutes),formatNumber(r.productive_minutes),formatNumber(r.non_productive_minutes),formatNumber(r.minutes_worked),formatNumber(r.completed_productive_jobs,0),formatNumber(r.completed_quantity,2),formatNumber(r.expected_minutes),formatPercent(r.productivity_percent),formatPercent(r.tracker_coverage_percent),formatNumber(r.unaccounted_minutes),formatNumber(r.qa_reviewed_pieces,2),formatNumber(r.qa_error_quantity,2),formatPercent(r.error_rate_percent)]
-        : [r.week_ending_date,r.employee_name,r.department,r.supervisor_name,r.first_activity_date,r.last_activity_date,formatNumber(r.tracker_minutes),formatNumber(r.productive_minutes),formatNumber(r.non_productive_minutes),formatNumber(r.minutes_worked),formatNumber(r.completed_productive_jobs,0),formatNumber(r.completed_quantity,2),formatNumber(r.expected_minutes),formatPercent(r.productivity_percent),formatPercent(r.tracker_coverage_percent),formatNumber(r.unaccounted_minutes),formatNumber(r.qa_reviewed_pieces,2),formatNumber(r.qa_error_quantity,2),formatPercent(r.error_rate_percent)];
+        : [r.week_ending_date,r.employee_name,r.department,r.supervisor_name,r.first_activity_date,r.last_activity_date,formatNumber(r.tracker_minutes),formatNumber(r.productive_minutes),formatNumber(r.non_productive_minutes),formatNumber(r.minutes_worked),r.hours_worked,formatNumber(r.completed_productive_jobs,0),formatNumber(r.completed_quantity,2),formatNumber(r.expected_minutes),formatPercent(r.productivity_percent),formatPercent(r.tracker_coverage_percent),formatNumber(r.unaccounted_minutes),formatNumber(r.qa_reviewed_pieces,2),formatNumber(r.qa_error_quantity,2),formatPercent(r.error_rate_percent)];
       return `<tr>${cells.map((c) => `<td>${escapeHtml(c ?? "—")}</td>`).join("")}</tr>`;
     }).join("");
 
@@ -411,6 +417,9 @@
       }
 
       let normalizedRows = Array.isArray(rows) ? rows : [];
+      if (mode === "weekly") {
+        normalizedRows = normalizedRows.map((row) => ({ ...row, hours_worked: hoursWorked(row.minutes_worked) }));
+      }
       if (mode === "by-date") {
         byDateSort = { key: "employee_name", direction: "asc" };
         normalizedRows = sortByDateRows(normalizedRows);
