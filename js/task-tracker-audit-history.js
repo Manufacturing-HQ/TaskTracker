@@ -15,7 +15,18 @@
 
   const esc=(value)=>String(value??"").replace(/[&<>"']/g,(ch)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
   const roleOf=(row)=>row?.employee_role||row?.role||"";
-  const easternDate=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  function easternDate(){
+    const parts=new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+    const map=Object.fromEntries(parts.map((part)=>[part.type,part.value]));
+    return `${map.year}-${map.month}-${map.day}`;
+  }
+  function previousBusinessDate(){
+    const today=easternDate();
+    const date=new Date(today+"T12:00:00");
+    date.setDate(date.getDate()-1);
+    while([0,6].includes(date.getDay())) date.setDate(date.getDate()-1);
+    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+  }
 
   async function rpc(name,args={}){
     const {data,error}=await client.rpc(name,args);
@@ -89,7 +100,7 @@
 
   function setDefaultDates(){
     if($("end-date").value&&$("start-date").value) return;
-    const end=easternDate();
+    const end=previousBusinessDate();
     const date=new Date(end+"T12:00:00");
     date.setDate(date.getDate()-29);
     const start=new Intl.DateTimeFormat("en-CA",{year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
