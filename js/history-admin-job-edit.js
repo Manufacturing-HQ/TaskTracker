@@ -124,7 +124,7 @@
     });
 
     const emptyRow = table.querySelector("tbody tr:not([data-productive-job-id]) td[colspan]");
-    if (emptyRow) emptyRow.colSpan = Math.max(Number(emptyRow.colSpan) || 12, 13);
+    if (emptyRow) emptyRow.colSpan = Math.max(Number(emptyRow.colSpan) || 12, 14);
   }
 
   function decorateAll() {
