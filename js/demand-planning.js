@@ -603,7 +603,79 @@
     }
   }
 
+
+  function queueCompositionData(rows) {
+    const preferred=["Build Line","Priority Standard","Solid Keys","Aftermarket","NIB","New In Bag"];
+    const groups=new Map();
+    const ensure=(jobType)=>{
+      const key=String(jobType||"").trim()||"Unspecified";
+      if(!groups.has(key)) groups.set(key,{
+        job_type:key,
+        production:{count:0,units:0},
+        priority:{count:0,units:0},
+        total:{count:0,units:0}
+      });
+      return groups.get(key);
+    };
+
+    (rows||[]).forEach((row)=>{
+      const group=ensure(row.work_order_job_type);
+      const qty=Number(row.quantity)||0;
+      const type=String(row.work_order_type||"").trim().toLowerCase();
+      group.total.count+=1;
+      group.total.units+=qty;
+      if(type==="priority"){
+        group.priority.count+=1;
+        group.priority.units+=qty;
+      }else{
+        group.production.count+=1;
+        group.production.units+=qty;
+      }
+    });
+
+    const rank=(name)=>{
+      const i=preferred.indexOf(name);
+      return i>=0?i:preferred.length;
+    };
+    return [...groups.values()].sort((a,b)=>{
+      const r=rank(a.job_type)-rank(b.job_type);
+      return r||a.job_type.localeCompare(b.job_type,undefined,{numeric:true,sensitivity:"base"});
+    });
+  }
+
+  function renderQueueComposition(rows=queueRows) {
+    const host=$("queue-composition");
+    if(!host) return;
+    const groups=queueCompositionData(rows);
+    const totals=groups.reduce((acc,g)=>{
+      ["production","priority","total"].forEach((key)=>{
+        acc[key].count+=g[key].count;
+        acc[key].units+=g[key].units;
+      });
+      return acc;
+    },{
+      production:{count:0,units:0},
+      priority:{count:0,units:0},
+      total:{count:0,units:0}
+    });
+
+    const cell=(value,priority=false)=>{
+      if(!value.count) return '<div class="queue-composition-cell '+(priority?"priority":"")+'"><strong>—</strong><span>0 units</span></div>';
+      return '<div class="queue-composition-cell '+(priority?"priority":"")+'"><strong>'+num(value.count)+' WO'+(value.count===1?"":"s")+'</strong><span>'+num(value.units)+' units</span></div>';
+    };
+
+    host.innerHTML=
+      '<div class="queue-composition-head"><strong>Queue Composition</strong><span>'+num(totals.total.count)+' Work Order'+(totals.total.count===1?"":"s")+' · '+num(totals.total.units)+' units pending</span></div>'+
+      (groups.length
+        ? '<table class="queue-composition-grid"><thead><tr><th>Job Type</th><th>Production</th><th>Priority</th><th>Total</th></tr></thead><tbody>'+
+          groups.map((g)=>'<tr><td>'+esc(g.job_type)+'</td><td>'+cell(g.production,false)+'</td><td>'+cell(g.priority,true)+'</td><td>'+cell(g.total,false)+'</td></tr>').join("")+
+          '<tr class="queue-composition-total"><td>Total</td><td>'+cell(totals.production,false)+'</td><td>'+cell(totals.priority,true)+'</td><td>'+cell(totals.total,false)+'</td></tr>'+
+          '</tbody></table>'
+        : '<div class="queue-composition-empty">No Work Orders are waiting for import.</div>');
+  }
+
   function renderQueue() {
+    renderQueueComposition(queueRows);
     const host=$("queue-table");
     if (!queueRows.length) {
       host.innerHTML='<div class="note">No Work Orders are waiting for import.</div>';
