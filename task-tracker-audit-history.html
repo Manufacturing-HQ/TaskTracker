@@ -60,7 +60,7 @@
         <div class="field"><label>Status</label><select id="status-filter"><option value="">All Statuses</option><option value="PENDING">Pending</option><option value="NO_ISSUES">No Issues Found</option><option value="ISSUES_FOUND">Issues Found</option><option value="NO_WORK">No Work / Not Scheduled</option></select></div>
         <button id="load" class="primary" type="button">Load</button>
       </div>
-      <div class="note">Business dates exclude weekends, matching the existing Task Tracker Audit workflow. Dates before an employee's hire date are not counted as Pending.</div>
+      <div class="note">Business dates exclude weekends and stop at the previous business day, matching the existing Task Tracker Audit workflow. Dates before an employee's hire date are not counted as Pending.</div>
 
       <div class="metrics">
         <div class="metric pending"><div class="label">Pending</div><div id="count-pending" class="value">—</div></div>
@@ -85,6 +85,6 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
-<script src="js/task-tracker-audit-history.js?v=audit-history-20261201-1"></script>
+<script src="js/task-tracker-audit-history.js?v=audit-history-20261201-2"></script>
 </body>
 </html>
