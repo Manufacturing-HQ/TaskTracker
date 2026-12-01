@@ -32,10 +32,11 @@
     operations: {
       label: "Operations",
       href: "management.html#attendance",
-      pages: ["management.html","attendance.html","change-log.html","reporting.html"],
+      pages: ["management.html","attendance.html","change-log.html","reporting.html","task-tracker-audit-history.html"],
       children: [
         ["Attendance Audit","management.html#attendance"],
         ["Task Tracker Audit","management.html#audit"],
+        ["Task Tracker Audit History","task-tracker-audit-history.html",{adminOnly:true}],
         ["Memos","management.html#memos"],
         ["Attendance / Employee Summary","attendance.html"],
         ["Change Log","change-log.html"],
