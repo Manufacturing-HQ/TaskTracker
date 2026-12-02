@@ -23,69 +23,57 @@
 .ticket-tabs{display:flex;gap:6px;flex-wrap:wrap}
 .ticket-tabs .secondary{padding:6px 10px;border-radius:6px}
 .ticket-tabs .secondary.active{border-color:#1e40af;box-shadow:inset 0 0 0 1px #1e40af}
-.ticket-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,660px),1fr));gap:13px;align-items:start;padding:3px 0}
-.ticket-list>.empty{grid-column:1/-1;border:2px dashed #94a3b8;border-radius:8px}
-.ticket-card{--ticket-accent:#475569;container-type:inline-size;border:2px solid #334155;border-left:5px solid var(--ticket-accent);border-radius:9px;background:#fff;overflow:hidden;min-width:0;box-shadow:0 3px 8px rgba(15,23,42,.10)}
-.ticket-card[data-issue-type="CS_OUT_OF_STOCK"]{--ticket-accent:#d97706}
-.ticket-card[data-issue-type="ADDRESS"]{--ticket-accent:#7c3aed}
-.ticket-card[data-issue-type="KEY_CUT"]{--ticket-accent:#0f766e}
-.ticket-card[data-archived="true"]{--ticket-accent:#64748b;border-color:#64748b}
-.ticket-head{padding:7px 10px;background:#1e293b;color:#fff;border-bottom:2px solid #334155;display:flex;align-items:center;justify-content:space-between;gap:6px 10px;flex-wrap:wrap}
-.ticket-head>div:first-child{min-width:0}
-.ticket-head h3{font-size:17px;line-height:1.2;margin:0 0 3px;overflow-wrap:anywhere}
-.ticket-head h3 a{color:#fff;text-decoration:underline;text-underline-offset:2px}
-.ticket-head h3 a:hover{color:#bfdbfe}
-.ticket-head .muted{color:#e2e8f0;font-size:11px;line-height:1.25}
-.ticket-head .row{justify-content:flex-start;gap:4px}
-.ticket-head .pill{font-size:10px;padding:3px 6px}
-.ticket-head .ticket-source{background:#475569;color:#fff;font-size:10px}
-.ticket-body{padding:8px;display:grid;grid-template-columns:minmax(215px,35%) minmax(0,1fr);gap:8px;align-items:start}
-.ticket-left{display:grid;gap:7px;min-width:0}
-.ticket-section{border:2px solid #94a3b8;border-radius:6px;background:#fff;min-width:0;overflow:hidden}
-.ticket-section-title{font-size:10px;letter-spacing:.045em;text-transform:uppercase;font-weight:800;color:#1e293b;background:#e2e8f0;border-bottom:1px solid #94a3b8;padding:4px 7px;margin:0;line-height:1.35}
-.ticket-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;background:#fff}
-.ticket-meta .detail{padding:4px 6px;border:0;border-bottom:1px solid #cbd5e1;border-radius:0;background:#fff;min-width:0;overflow-wrap:anywhere}
-.ticket-meta .detail:nth-child(2n+1){border-right:1px solid #cbd5e1}
-.ticket-meta .detail:nth-last-child(-n+2){border-bottom:0}
-.ticket-meta .detail small{font-size:10px;line-height:1.15;margin:0 0 2px}
-.ticket-meta .detail strong{font-size:11px;line-height:1.2;display:block;white-space:normal}
-.ticket-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;padding:6px;align-items:start}
-.ticket-controls .field,.ticket-compose .field{min-width:0;gap:3px}
-.ticket-card .field label{font-size:10px;line-height:1.2}
-.ticket-card .field input,.ticket-card .field select,.ticket-card .field textarea{min-height:28px;font-size:12px;padding:4px 6px;border-radius:5px;border-color:#64748b}
-.ticket-card .primary,.ticket-card .secondary{font-size:11px;padding:5px 8px;border-radius:5px;line-height:1.25}
-.ticket-substitute{grid-column:1/-1;padding:6px;background:#f1f5f9;border:1px solid #94a3b8;border-radius:5px;min-width:0}
-.ticket-substitute>.row{gap:5px;align-items:start}
-.ticket-substitute .row>div{min-width:0;overflow-wrap:anywhere}
-.ticket-substitute strong{font-size:11px;line-height:1.2;display:block}
-.ticket-substitute .muted{font-size:10px}
-.ticket-substitute .field{margin-top:5px!important}
-.ticket-substitute .inline-search{gap:4px}
-.ticket-substitute .inline-search input{min-width:0}
-.ticket-substitute .secondary{white-space:normal;text-align:center}
-.ticket-conversation{border:2px solid #64748b;border-radius:6px;background:#fff;min-width:0;padding:0;overflow:hidden;align-self:stretch;display:flex;flex-direction:column}
-.ticket-conversation-head{padding:5px 7px;background:#e2e8f0;border-bottom:1px solid #94a3b8;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
-.ticket-conversation-head h3{margin:0;font-size:12px;font-weight:800}
-.ticket-conversation-head .muted{font-size:10px}
-.ticket-last{font-size:10px;color:#475569;padding:4px 7px;border-bottom:1px solid #cbd5e1;background:#f8fafc;overflow-wrap:anywhere}
-.ticket-activity{display:grid;gap:5px;padding:6px 7px;max-height:180px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;align-content:start;flex:1}
-.ticket-activity[data-expanded="true"]{max-height:390px}
-.ticket-activity .empty{padding:7px 3px;font-size:11px}
-.ticket-comment{display:flex;gap:5px;align-items:flex-start;min-width:0}
-.ticket-avatar{flex:0 0 23px;height:23px;display:grid;place-items:center;border-radius:50%;background:#dbeafe;color:#1e40af;font-size:9px;font-weight:800}
-.ticket-comment-body{flex:1;min-width:0}
-.ticket-comment-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-size:11px;line-height:1.2;overflow-wrap:anywhere}
-.ticket-comment-meta .muted{font-size:10px}
-.ticket-comment-text{margin-top:2px;background:#f1f5f9;border:1px solid #94a3b8;border-radius:0 5px 5px 5px;padding:4px 6px;font-size:12px;line-height:1.32;white-space:pre-wrap;overflow-wrap:anywhere}
-.ticket-system{font-size:10px;line-height:1.3;color:#475569;border-left:2px solid #94a3b8;margin-left:4px;padding:2px 6px;white-space:pre-wrap;overflow-wrap:anywhere}
-.ticket-source{font-size:9px;color:#334155;background:#e2e8f0;border-radius:3px;padding:1px 4px}
-.ticket-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:5px;padding:6px 7px;border-top:2px solid #94a3b8;background:#f8fafc}
-.ticket-compose textarea{min-height:38px!important;resize:vertical;line-height:1.3}
-.ticket-compose .primary{min-height:28px}
-.ticket-closed-note{padding:6px 7px;margin:0;border-top:1px solid #94a3b8}
-.ticket-card .message{margin:0;padding:5px 7px;font-size:11px;grid-column:1/-1}
-@container (max-width:540px){.ticket-body{grid-template-columns:minmax(0,1fr)}.ticket-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.ticket-meta{grid-template-columns:repeat(2,minmax(0,1fr))}.ticket-activity{max-height:160px}}
-@media(max-width:550px){.ticket-mode #dashboard{padding:8px}.ticket-mode .tile{min-height:56px}.ticket-mode #dashboard .toolbar .field{min-width:0;width:100%}.ticket-body{grid-template-columns:minmax(0,1fr)}.ticket-tabs .secondary{font-size:11px}.ticket-head h3{font-size:16px}}
+
+/* Issue register: one order issue per row, common column headings. */
+.ticket-list{border:2px solid #475569;border-radius:6px;overflow:auto;max-height:70vh;min-height:90px;background:#fff}
+.ticket-list>.empty{padding:22px}
+.issue-register{width:100%;min-width:925px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.issue-register.has-item{min-width:1080px}
+.issue-register .col-order{width:127px}
+.issue-register .col-dates{width:112px}
+.issue-register .col-item{width:155px}
+.issue-register .col-owner{width:133px}
+.issue-register .col-status{width:148px}
+.issue-register .col-compose{width:184px}
+.issue-register .col-comments{width:auto}
+.issue-register th{font-size:11px;padding:7px 8px;background:#1e293b;color:#fff;border-right:1px solid #64748b;border-bottom:2px solid #334155;white-space:normal;line-height:1.25;vertical-align:middle}
+.issue-register th:last-child{border-right:0}
+.issue-register td{font-size:12px;padding:7px 8px;white-space:normal;vertical-align:top;overflow-wrap:anywhere;border-right:1px solid #94a3b8;border-bottom:2px solid #64748b;line-height:1.3;background:#fff}
+.issue-register tbody tr:nth-child(even) td{background:#f1f5f9}
+.issue-register tbody tr:hover td{background:#eff6ff}
+.issue-register td:last-child{border-right:0}
+.issue-register tr:last-child td{border-bottom:0}
+.issue-row[data-archived="true"] td{background:#e2e8f0;color:#475569}
+.issue-register .issue-order-link{font-size:13px;font-weight:800;color:#1d4ed8;text-decoration:underline;text-underline-offset:2px}
+.issue-register .issue-order-link:hover{color:#1e3a8a}
+.issue-subline{display:block;font-size:10px;color:#475569;margin-top:4px;line-height:1.35}
+.issue-register .pill{font-size:10px;padding:3px 5px;margin-top:4px;max-width:100%;white-space:normal}
+.issue-register .field{min-width:0;width:100%;gap:4px}
+.issue-register .field input,.issue-register .field select,.issue-register .field textarea,.issue-register select[data-ticket-field]{width:100%;min-width:0;min-height:29px;border:1px solid #64748b;border-radius:4px;background:#fff;font-size:11px;padding:5px 6px;color:#172033}
+.issue-register .field label{font-size:10px;line-height:1.25}
+.issue-register .primary,.issue-register .secondary{font-size:11px;padding:5px 8px;border-radius:4px;line-height:1.25}
+.issue-register .issue-post{width:100%;margin-top:5px}
+.issue-register .field textarea{min-height:46px;resize:vertical;line-height:1.3}
+.issue-register .ticket-substitute{border-top:1px solid #94a3b8;margin-top:6px;padding-top:5px;font-size:11px}
+.issue-register .ticket-substitute .inline-search{gap:4px;align-items:center}
+.issue-register .ticket-substitute .inline-search input{flex:1;min-width:0}
+.issue-register .ticket-substitute .secondary{white-space:normal;text-align:left}
+.issue-register .ticket-substitute .muted{font-size:10px}
+.issue-register .ticket-substitute select{margin-top:4px}
+.issue-register .ticket-comment{padding:0 0 5px;margin-bottom:5px;border-bottom:1px solid #cbd5e1}
+.issue-register .ticket-comment:last-child{padding-bottom:0;margin-bottom:0;border-bottom:0}
+.issue-register .ticket-comment-meta{display:flex;flex-wrap:wrap;gap:1px 6px;align-items:baseline;font-size:11px;line-height:1.3}
+.issue-register .ticket-comment-meta .muted{font-size:10px;color:#475569}
+.issue-register .ticket-comment-text{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px;line-height:1.32}
+.issue-register .ticket-system{font-size:10px;color:#475569;margin:5px 0;padding:3px 5px;border-left:2px solid #94a3b8;white-space:pre-wrap;overflow-wrap:anywhere}
+.issue-register .ticket-source{font-size:9px;color:#334155;background:#e2e8f0;padding:1px 4px;border-radius:3px}
+.issue-register .ticket-activity{max-height:98px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}
+.issue-register .ticket-activity[data-expanded="true"]{max-height:340px}
+.issue-register .ticket-activity .empty{font-size:11px;padding:3px 0;text-align:left}
+.issue-register .issue-history-link{font-size:11px;margin-top:5px}
+.issue-register .message{font-size:11px;margin:6px 0 0;padding:5px 6px;overflow-wrap:anywhere}
+.issue-register .issue-readonly{color:#475569;font-size:11px}
+@media(max-width:550px){.ticket-mode #dashboard{padding:8px}.ticket-mode .tile{min-height:56px}.ticket-mode #dashboard .toolbar .field{min-width:0;width:100%}.ticket-tabs .secondary{font-size:11px}}
 </style></head><body>
 <div id="access" class="card access"><h1>Order Resolution Center</h1><p id="access-message" class="muted">Verifying Administrator access...</p><a class="secondary" href="index.html">Home / Sign In</a></div>
 <div id="app" class="app" hidden>
@@ -103,7 +91,7 @@
 <section id="overview" class="card" style="margin-top:15px"><h2>Select a dashboard</h2><p class="muted">Retail counts include open records with an unconfirmed order status; ticket counts include unresolved tickets on open orders. Retail Back Orders defaults to all open orders, including unconfirmed orders. Other dashboards default to Pending Fulfillment. Once captured, an issue remains recorded even if the Sales Order Dashboard item status changes. NetSuite Pending Billing, Billed, Closed or Cancelled orders move to history.</p></section>
 <section id="dashboard" class="card" style="margin-top:15px" hidden>
 <div class="row"><div><h2 id="dashboard-title"></h2><div id="dashboard-description" class="muted"></div></div><div class="row"><button class="secondary" id="back-overview" type="button">Overview</button><button class="primary" id="add-issue" type="button" hidden>+ Add Order</button></div></div>
-<div id="ticket-toolbar" class="ticket-toolbar" hidden><div class="ticket-tabs" role="group" aria-label="Ticket view"><button class="secondary active" type="button" data-ticket-scope="OPEN">Open Tickets <span id="ticket-open-count"></span></button><button class="secondary" type="button" data-ticket-scope="MY">My Tickets <span id="ticket-my-count"></span></button><button class="secondary" type="button" data-ticket-scope="RESOLVED">Resolved <span id="ticket-resolved-count"></span></button><button class="secondary" type="button" data-ticket-scope="ALL">All Tickets <span id="ticket-all-count"></span></button></div><div class="muted">Ticket resolution and NetSuite order status are independent.</div></div><div class="toolbar"><div class="field search-field"><label for="search">Search</label><input id="search" type="search" placeholder="Order, item, comments, assignee..."></div><div class="field"><label for="order-status">Order Status</label><select id="order-status"><option value="OPEN">All open (including unconfirmed)</option><option value="Pending Fulfillment">Pending Fulfillment</option><option value="Not Listed">Not Listed / unconfirmed</option><option value="HISTORY">History (shipped / closed)</option><option value="ALL">All orders</option><option value="Pending Billing">Pending Billing</option><option value="Billed">Billed</option><option value="Closed">Closed</option><option value="CANCELLED">Cancelled</option></select></div><div class="field"><label for="issue-status">Issue Status</label><select id="issue-status"></select></div><div id="ticket-assignee-wrap" class="field" hidden><label for="ticket-assignee-filter">Assigned To</label><select id="ticket-assignee-filter"></select></div><div id="ticket-sort-wrap" class="field" hidden><label for="ticket-sort">Sort Tickets By</label><select id="ticket-sort"><option value="SHIP">Ship Date (earliest)</option><option value="ACTIVITY">Last Activity (newest)</option><option value="AGE">Days Outstanding (oldest)</option><option value="ASSIGNEE">Assigned To (A–Z)</option><option value="ORDER">Document Number</option></select></div><div id="proc-filter-wrap" class="field" hidden><label for="proc-filter">Procurement Need</label><select id="proc-filter"><option value="">All Procurement Records</option><option value="NEEDS">Currently Requires Procurement</option><option value="ACKNOWLEDGEMENT">Awaiting Procurement Acknowledgement</option><option value="OTHER">No Current Procurement Flag</option><option value="ORDERED">Procurement Status: Ordered</option><option value="CANCEL">Cancellation Recommended</option></select></div><div id="proc-views" class="row" hidden><button class="secondary active" type="button" id="line-view">Line by Line</button><button class="secondary" type="button" id="item-view">Summary by Item</button></div></div>
+<div id="ticket-toolbar" class="ticket-toolbar" hidden><div class="ticket-tabs" role="group" aria-label="Issue view"><button class="secondary active" type="button" data-ticket-scope="OPEN">Open Issues <span id="ticket-open-count"></span></button><button class="secondary" type="button" data-ticket-scope="MY">My Issues <span id="ticket-my-count"></span></button><button class="secondary" type="button" data-ticket-scope="RESOLVED">Resolved <span id="ticket-resolved-count"></span></button><button class="secondary" type="button" data-ticket-scope="ALL">All Issues <span id="ticket-all-count"></span></button></div><div class="muted">Issue resolution and NetSuite order status are independent.</div></div><div class="toolbar"><div class="field search-field"><label for="search">Search</label><input id="search" type="search" placeholder="Order, item, comments, assignee..."></div><div class="field"><label for="order-status">Order Status</label><select id="order-status"><option value="OPEN">All open (including unconfirmed)</option><option value="Pending Fulfillment">Pending Fulfillment</option><option value="Not Listed">Not Listed / unconfirmed</option><option value="HISTORY">History (shipped / closed)</option><option value="ALL">All orders</option><option value="Pending Billing">Pending Billing</option><option value="Billed">Billed</option><option value="Closed">Closed</option><option value="CANCELLED">Cancelled</option></select></div><div class="field"><label for="issue-status">Issue Status</label><select id="issue-status"></select></div><div id="ticket-assignee-wrap" class="field" hidden><label for="ticket-assignee-filter">Assigned To</label><select id="ticket-assignee-filter"></select></div><div id="ticket-sort-wrap" class="field" hidden><label for="ticket-sort">Sort Issues By</label><select id="ticket-sort"><option value="SHIP">Ship Date (earliest)</option><option value="ACTIVITY">Last Activity (newest)</option><option value="AGE">Days Outstanding (oldest)</option><option value="ASSIGNEE">Assigned To (A–Z)</option><option value="ORDER">Document Number</option></select></div><div id="proc-filter-wrap" class="field" hidden><label for="proc-filter">Procurement Need</label><select id="proc-filter"><option value="">All Procurement Records</option><option value="NEEDS">Currently Requires Procurement</option><option value="ACKNOWLEDGEMENT">Awaiting Procurement Acknowledgement</option><option value="OTHER">No Current Procurement Flag</option><option value="ORDERED">Procurement Status: Ordered</option><option value="CANCEL">Cancellation Recommended</option></select></div><div id="proc-views" class="row" hidden><button class="secondary active" type="button" id="line-view">Line by Line</button><button class="secondary" type="button" id="item-view">Summary by Item</button></div></div>
 <div id="group-filter" class="row" hidden><span id="group-label" class="muted"></span><button class="secondary" type="button" id="clear-group">Clear item filter</button></div>
 <div id="bulk-bar" class="bulk-bar" hidden><div class="bulk-selection"><strong id="bulk-count" aria-live="polite">0 lines selected</strong><span id="bulk-mixed" class="badge-note" hidden>Selected lines have mixed Procurement statuses.</span></div><button type="button" class="secondary" id="select-matching">Select All Matching</button><button type="button" class="secondary" id="clear-selected">Clear</button><div class="field bulk-status-field"><label for="bulk-quick-status">New Procurement Status</label><select id="bulk-quick-status"></select></div><button type="button" class="primary" id="bulk-open" disabled>Apply Status</button></div><p id="view-note" class="note summary-note"></p>
 <div id="table" class="table-wrap"></div><div id="ticket-list" class="ticket-list" hidden></div>
@@ -121,7 +109,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
 <script src="js/task-tracker-navigation.js?v=order-resolution-20261202-1"></script>
-<script src="js/order-resolution-center.js?v=compact-tickets-20261202-5"></script>
+<script src="js/order-resolution-center.js?v=issue-register-20261202-6"></script>
 <script src="js/employee-signout.js?v=trusted-device-20260925-1"></script>
 <script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
 </body></html>
