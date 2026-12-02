@@ -24,55 +24,79 @@
 .ticket-tabs .secondary{padding:6px 10px;border-radius:6px}
 .ticket-tabs .secondary.active{border-color:#1e40af;box-shadow:inset 0 0 0 1px #1e40af}
 
-/* Issue register: one order issue per row, common column headings. */
-.ticket-list{border:2px solid #475569;border-radius:6px;overflow:auto;max-height:70vh;min-height:90px;background:#fff}
+
+/* Warm, compact issue register. Scoped to the three issue dashboards. */
+.ticket-mode .main{background:#f3f0e9}
+.ticket-mode #dashboard{background:#fffdf9;border-color:#c9c2b6;box-shadow:0 4px 14px rgba(67,57,42,.07)}
+.ticket-mode .tile{background:#fffdf9;border-right-color:#c9c2b6;border-bottom-color:#c9c2b6;border-left-color:#c9c2b6;box-shadow:0 2px 6px rgba(67,57,42,.05)}
+.ticket-mode .tile:hover,.ticket-mode .tile.active{background:#f1f6ed;border-color:#628271;box-shadow:inset 0 0 0 1px #628271}
+.ticket-mode #dashboard .muted,.ticket-mode #dashboard .note,.ticket-mode #dashboard .field label{color:#635e54}
+.ticket-mode #dashboard .toolbar input,.ticket-mode #dashboard .toolbar select{background:#fffefb;border-color:#b8b2a7}
+.ticket-mode #dashboard .secondary{border-color:#b8b2a7;background:#fffdf9;color:#44463d}
+.ticket-mode #dashboard .secondary:hover:not(:disabled){background:#f0ede5;border-color:#87877a}
+.ticket-mode .ticket-tabs .secondary.active{background:#e4eee3;border-color:#547663;color:#294e3f;box-shadow:inset 0 0 0 1px #547663}
+.ticket-mode #dashboard .primary{background:#3e6957;border-color:#3e6957;color:#fff}
+.ticket-mode #dashboard .primary:hover:not(:disabled){background:#305444;border-color:#305444}
+.ticket-mode #dashboard button:focus-visible,.ticket-mode #dashboard a:focus-visible,.ticket-mode #dashboard input:focus-visible,.ticket-mode #dashboard select:focus-visible,.ticket-mode #dashboard textarea:focus-visible,.ticket-mode #dashboard [tabindex]:focus-visible{outline:2px solid #628271;outline-offset:2px}
+.ticket-list{border:1px solid #a59b8d;border-radius:8px;overflow:auto;max-height:70vh;min-height:90px;background:#fffdf9;box-shadow:0 2px 5px rgba(67,57,42,.06)}
 .ticket-list>.empty{padding:22px}
-.issue-register{width:100%;min-width:925px;table-layout:fixed;border-collapse:separate;border-spacing:0}
-.issue-register.has-item{min-width:1080px}
-.issue-register .col-order{width:127px}
-.issue-register .col-dates{width:112px}
-.issue-register .col-item{width:155px}
-.issue-register .col-owner{width:133px}
-.issue-register .col-status{width:148px}
-.issue-register .col-compose{width:184px}
+.issue-register{width:100%;min-width:960px;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.issue-register.has-item{min-width:1100px}
+.issue-register .col-order{width:124px}
+.issue-register .col-dates{width:103px}
+.issue-register .col-item{width:145px}
+.issue-register .col-owner{width:124px}
+.issue-register .col-status{width:145px}
+.issue-register .col-compose{width:154px}
 .issue-register .col-comments{width:auto}
-.issue-register th{font-size:11px;padding:7px 8px;background:#1e293b;color:#fff;border-right:1px solid #64748b;border-bottom:2px solid #334155;white-space:normal;line-height:1.25;vertical-align:middle}
+.issue-register th{font-size:11px;padding:8px 9px;background:#454a40;color:#fffdf8;border-right:1px solid #676d60;border-bottom:2px solid #383e35;white-space:normal;line-height:1.25;vertical-align:middle}
 .issue-register th:last-child{border-right:0}
-.issue-register td{font-size:12px;padding:7px 8px;white-space:normal;vertical-align:top;overflow-wrap:anywhere;border-right:1px solid #94a3b8;border-bottom:2px solid #64748b;line-height:1.3;background:#fff}
-.issue-register tbody tr:nth-child(even) td{background:#f1f5f9}
-.issue-register tbody tr:hover td{background:#eff6ff}
+.issue-register td{font-size:12px;padding:8px 9px;white-space:normal;vertical-align:top;overflow-wrap:anywhere;border-right:1px solid #e1dbd0;border-bottom:2px solid #b8ae9d;line-height:1.35;background:#fffdf9;color:#33382f}
+.issue-register tbody tr:nth-child(even) td{background:#f6f2ea}
+.issue-register tbody tr:hover td{background:#eef3e9}
 .issue-register td:last-child{border-right:0}
 .issue-register tr:last-child td{border-bottom:0}
-.issue-row[data-archived="true"] td{background:#e2e8f0;color:#475569}
-.issue-register .issue-order-link{font-size:13px;font-weight:800;color:#1d4ed8;text-decoration:underline;text-underline-offset:2px}
-.issue-register .issue-order-link:hover{color:#1e3a8a}
-.issue-subline{display:block;font-size:10px;color:#475569;margin-top:4px;line-height:1.35}
-.issue-register .pill{font-size:10px;padding:3px 5px;margin-top:4px;max-width:100%;white-space:normal}
+.issue-row[data-archived="true"] td{background:#eeeae3;color:#635e54}
+.issue-register .issue-order-link{font-size:13px;font-weight:800;color:#2e5f4d;text-decoration:underline;text-underline-offset:2px}
+.issue-register .issue-order-link:hover{color:#214738}
+.issue-subline{display:block;font-size:10px;color:#635e54;margin-top:4px;line-height:1.35}
+.issue-register .pill{font-size:10px;padding:3px 5px;margin-top:4px;max-width:100%;white-space:normal;background:#e9e8e0;color:#42483e}
+.issue-register .pill.good{background:#e0eee2;color:#30513b}
+.issue-register .pill.wait{background:#f5e8cd;color:#795319}
+.issue-register .pill.bad{background:#f6e0dc!important;color:#8c3731}
 .issue-register .field{min-width:0;width:100%;gap:4px}
-.issue-register .field input,.issue-register .field select,.issue-register .field textarea,.issue-register select[data-ticket-field]{width:100%;min-width:0;min-height:29px;border:1px solid #64748b;border-radius:4px;background:#fff;font-size:11px;padding:5px 6px;color:#172033}
+.issue-register .field input,.issue-register .field select,.issue-register .field textarea,.issue-register select[data-ticket-field]{width:100%;min-width:0;min-height:29px;border:1px solid #a79e90;border-radius:5px;background:#fffefb;font-size:11px;padding:5px 6px;color:#33382f}
 .issue-register .field label{font-size:10px;line-height:1.25}
-.issue-register .primary,.issue-register .secondary{font-size:11px;padding:5px 8px;border-radius:4px;line-height:1.25}
+.issue-register .primary,.issue-register .secondary{font-size:11px;padding:5px 8px;border-radius:5px;line-height:1.25}
 .issue-register .issue-post{width:100%;margin-top:5px}
 .issue-register .field textarea{min-height:46px;resize:vertical;line-height:1.3}
-.issue-register .ticket-substitute{border-top:1px solid #94a3b8;margin-top:6px;padding-top:5px;font-size:11px}
+.issue-register .ticket-substitute{border-top:1px solid #d4ccbe;margin-top:6px;padding-top:5px;font-size:11px}
 .issue-register .ticket-substitute .inline-search{gap:4px;align-items:center}
 .issue-register .ticket-substitute .inline-search input{flex:1;min-width:0}
 .issue-register .ticket-substitute .secondary{white-space:normal;text-align:left}
 .issue-register .ticket-substitute .muted{font-size:10px}
 .issue-register .ticket-substitute select{margin-top:4px}
-.issue-register .ticket-comment{padding:0 0 5px;margin-bottom:5px;border-bottom:1px solid #cbd5e1}
-.issue-register .ticket-comment:last-child{padding-bottom:0;margin-bottom:0;border-bottom:0}
-.issue-register .ticket-comment-meta{display:flex;flex-wrap:wrap;gap:1px 6px;align-items:baseline;font-size:11px;line-height:1.3}
-.issue-register .ticket-comment-meta .muted{font-size:10px;color:#475569}
-.issue-register .ticket-comment-text{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:2px;line-height:1.32}
-.issue-register .ticket-system{font-size:10px;color:#475569;margin:5px 0;padding:3px 5px;border-left:2px solid #94a3b8;white-space:pre-wrap;overflow-wrap:anywhere}
-.issue-register .ticket-source{font-size:9px;color:#334155;background:#e2e8f0;padding:1px 4px;border-radius:3px}
-.issue-register .ticket-activity{max-height:98px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:4px}
+/* Plain conversation entries rather than chat bubbles; metadata has its own line. */
+.issue-register .issue-comments-cell{padding:7px 9px}
+.issue-register .ticket-activity{display:grid;align-content:start;gap:0;max-height:132px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;background:#fffefb;border:1px solid #ded7c9;border-radius:6px;padding:0 7px}
 .issue-register .ticket-activity[data-expanded="true"]{max-height:340px}
-.issue-register .ticket-activity .empty{font-size:11px;padding:3px 0;text-align:left}
-.issue-register .issue-history-link{font-size:11px;margin-top:5px}
+.issue-register .ticket-comment{padding:7px 0;border-bottom:1px solid #e4ded3;min-width:0}
+.issue-register .ticket-comment:last-child{border-bottom:0}
+.issue-register .ticket-comment-meta{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;font-size:11px;line-height:1.3;min-width:0}
+.issue-register .ticket-comment-meta strong{font-weight:750;color:#344f41;overflow-wrap:anywhere}
+.issue-register .ticket-comment-meta time,.issue-register .ticket-comment-meta .comment-stamp{font-size:10px;color:#635e54;white-space:normal;font-variant-numeric:tabular-nums}
+.issue-register .ticket-comment-context{font-size:10px;line-height:1.25;color:#756b5d;margin-top:2px;overflow-wrap:anywhere}
+.issue-register .ticket-comment-text{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;line-height:1.38;color:#33382f}
+.issue-register .ticket-system{font-size:10px;color:#6c665c;margin:4px 0;padding:4px 6px;border-left:2px solid #bdb5a6;background:#f6f2ea;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.35}
+.issue-register .ticket-system strong{font-weight:650}
+.issue-register .ticket-system .comment-stamp{display:block;margin-top:2px;font-size:10px;color:#756b5d}
+.issue-register .ticket-activity .empty{font-size:11px;padding:8px 0;text-align:left;color:#756b5d}
+.issue-register .issue-history-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 8px;margin-top:5px}
+.issue-register .issue-history-link,.issue-register .link-button{font-size:11px;color:#2e5f4d}
+.issue-register .issue-comment-count{font-size:10px;color:#756b5d}
+.issue-register .issue-last-activity{font-size:10px;line-height:1.3;color:#635e54;margin-top:6px}
 .issue-register .message{font-size:11px;margin:6px 0 0;padding:5px 6px;overflow-wrap:anywhere}
-.issue-register .issue-readonly{color:#475569;font-size:11px}
+.issue-register .issue-readonly{color:#635e54;font-size:11px}
 @media(max-width:550px){.ticket-mode #dashboard{padding:8px}.ticket-mode .tile{min-height:56px}.ticket-mode #dashboard .toolbar .field{min-width:0;width:100%}.ticket-tabs .secondary{font-size:11px}}
 </style></head><body>
 <div id="access" class="card access"><h1>Order Resolution Center</h1><p id="access-message" class="muted">Verifying Administrator access...</p><a class="secondary" href="index.html">Home / Sign In</a></div>
@@ -109,7 +133,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
 <script src="js/task-tracker-navigation.js?v=order-resolution-20261202-1"></script>
-<script src="js/order-resolution-center.js?v=issue-register-20261202-6"></script>
+<script src="js/order-resolution-center.js?v=warm-issue-register-20261202-7"></script>
 <script src="js/employee-signout.js?v=trusted-device-20260925-1"></script>
 <script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
 </body></html>
