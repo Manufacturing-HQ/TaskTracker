@@ -23,6 +23,8 @@
   const sortStates=new Map(),selected=new Set(),bulkChosen=new Set();
   const cancelStatuses=["Out of Stock","Can't Source","Purchase Price Too High"];
   let bulkCandidates=[],procBusy=false,writeStale=false;
+  let viewer={},ticketScope="OPEN",ticketBusy=false;
+  const ticketDrafts=new Map(),expandedTickets=new Set();
   const token=()=>sessionStorage.getItem(config.sessionStorageKey);
   async function rpc(name,args={}){const t=token();if(!t)throw Error("Sign in again to continue.");const {data,error}=await client.rpc(name,{p_session_token:t,...args});if(error)throw Error(error.message||"Request failed.");return data;}
   function message(text="",kind="info",id="message"){const e=$(id);e.textContent=text;e.dataset.kind=kind;e.hidden=!text;}
@@ -68,15 +70,19 @@
     if(!sortSpec(header))return;
     const key=sortKey(),prev=sortStates.get(key);sortStates.set(key,{header,direction:prev?.header===header?-prev.direction:1});page=1;render();
   }
-  function wantsHistory(){return !["Pending Fulfillment","OPEN","Not Listed"].includes($("order-status").value);}
+  function wantsHistory(){
+    const status=$("order-status").value;
+    if(isTicket())return ["RESOLVED","ALL"].includes(ticketScope)||!["ALL","OPEN","Pending Fulfillment","Not Listed"].includes(status);
+    return !["Pending Fulfillment","OPEN","Not Listed"].includes(status);
+  }
   function setType(next,reset=true){
     type=definitions[next]?next:null;
-    if(reset){view="line";groupFilter="";page=1;selected.clear();$("bulk-quick-status").value="";$("search").value="";$("proc-filter").value="";$("order-status").value=type==="RETAIL_BACKORDER"?"OPEN":"Pending Fulfillment";}
+    if(reset){view="line";groupFilter="";page=1;selected.clear();$("bulk-quick-status").value="";$("search").value="";$("proc-filter").value="";$("order-status").value=type==="RETAIL_BACKORDER"?"OPEN":"ALL";ticketScope="OPEN";$("ticket-assignee-filter").value="";$("ticket-sort").value="SHIP";}
     document.querySelectorAll(".tile").forEach(b=>{const active=b.dataset.type===type;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
     $("overview").hidden=!!type;$("dashboard").hidden=!type;
     if(!type)return;
     const def=definitions[type];$("dashboard-title").textContent=def.title;$("dashboard-description").textContent=def.description;
-    $("add-issue").hidden=!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";$("proc-filter-wrap").hidden=type!=="RETAIL_BACKORDER";
+    $("add-issue").hidden=!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";$("proc-filter-wrap").hidden=type!=="RETAIL_BACKORDER";$("ticket-toolbar").hidden=!isTicket();$("ticket-assignee-wrap").hidden=!isTicket();$("ticket-sort-wrap").hidden=!isTicket();
     if(reset)$("issue-status").innerHTML=option("","All Issue Statuses")+def.statuses.map(s=>option(s)).join("");
     render();
   }
@@ -88,10 +94,10 @@
       const payload=await rpc("get_order_resolution_center",{p_include_history:includeHistory});
       if(serial!==loadSerial)return false;
       if(payload?.viewer?.role!=="Administrator")throw Error("Administrator access is required.");
-      rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];hasHistory=includeHistory;writeStale=false;
+      rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];viewer=payload.viewer;hasHistory=includeHistory;writeStale=false;
       $("user-name").textContent=payload.viewer.employee_name||"Administrator";
       $("access").hidden=true;$("app").hidden=false;
-      Object.keys(definitions).forEach(k=>{$("count-"+k).textContent=num(rows.filter(r=>r.issue_type===k&&!closed(r)).length);});
+      Object.keys(definitions).forEach(k=>{$("count-"+k).textContent=num(rows.filter(r=>r.issue_type===k&&!closed(r)&&(k==="RETAIL_BACKORDER"||!resolvedTicket(r))).length);});
       render();return true;
     }finally{if(serial===loadSerial)$("refresh").disabled=false;}
   }
@@ -104,6 +110,14 @@
       if(status==="CANCELLED"&&!/^(cancelled|canceled)$/i.test(r.order_status||""))return false;
       if(!["OPEN","HISTORY","ALL","CANCELLED"].includes(status)&&r.order_status!==status)return false;
       if(issueStatus&&r.issue_status!==issueStatus)return false;
+      if(isTicket()){
+        if(ticketScope==="OPEN"&&!openTicket(r))return false;
+        if(ticketScope==="MY"&&(!openTicket(r)||!mineTicket(r)))return false;
+        if(ticketScope==="RESOLVED"&&!resolvedTicket(r))return false;
+        const owner=$("ticket-assignee-filter").value;
+        if(owner==="__unassigned"&&r.assigned_to)return false;
+        if(owner&&owner!=="__unassigned"&&r.assigned_to!==owner)return false;
+      }
       if(groupFilter&&(itemKey(r)||"(unidentified item)")!==groupFilter)return false;
       if(type==="RETAIL_BACKORDER"){
         const need=$("proc-filter").value,current=r.current_item_status;
@@ -113,7 +127,7 @@
         if(need==="ORDERED"&&r.issue_status!=="Ordered")return false;
         if(need==="CANCEL"&&!cancelStatuses.includes(r.issue_status))return false;
       }
-      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number].some(v=>String(v??"").toLowerCase().includes(query));
+      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number,...(isTicket()?ticketActivities(r).flatMap(e=>[e.body,e.author,e.department]):[])].some(v=>String(v??"").toLowerCase().includes(query));
     });
   }
   function summarize(list){
@@ -164,6 +178,8 @@
   }
   function render(){
     if(!type)return;
+    $("table").hidden=isTicket();$("ticket-list").hidden=!isTicket();
+    if(isTicket()){renderTickets();return;}
     const list=filterRows(),summary=type==="RETAIL_BACKORDER"&&view==="summary";
     const allowed=new Set(list.filter(eligible).map(r=>r.id));for(const id of selected)if(!allowed.has(id))selected.delete(id);
     const display=sortedRows(summary?summarize(list):list),pages=Math.max(1,Math.ceil(display.length/pageSize));page=Math.min(page,pages);
@@ -173,6 +189,127 @@
     $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
     $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;updateSelectionBar(list,slice);
+  }
+  function isTicket(){return !!type&&type!=="RETAIL_BACKORDER";}
+  function resolvedTicket(r){return ["Resolved","Order Updated","Address Updated","Information Updated","Cancel"].includes(r.issue_status);}
+  function openTicket(r){return !closed(r)&&!resolvedTicket(r);}
+  function mineTicket(r){
+    const norm=s=>String(s||"").trim().toLowerCase(),label=norm(r.assigned_label);
+    return !!label&&(label===norm(viewer.employee_name)||label===norm(viewer.department));
+  }
+  function ticketDraft(id){
+    if(!ticketDrafts.has(id))ticketDrafts.set(id,{comment:"",query:"",results:[],searching:false,searched:false,error:""});
+    return ticketDrafts.get(id);
+  }
+  function ticketActivities(r){
+    const result=[],events=Array.isArray(r.ticket_events)?r.ticket_events:[];
+    for(const e of events){
+      const c=e.changes||{},actor=e.actor_name||null,department=e.actor_department||null,at=e.occurred_at||null;
+      const base={author:actor,department,at};
+      const add=(kind,body,source="")=>{if(String(body||"").trim())result.push({...base,kind,body:String(body),source});};
+      if(e.comment_text)add("comment",e.comment_text,e.event_type==="SALES_ORDER_FLAG_COMMENT"?"Original Sales Order flag":e.event_type==="LEGACY_COMMENT"?(c.legacy_field||"Previous comment field"):"");
+      for(const [key,label] of [["manufacturing_comments","Manufacturing"],["customer_service_comments","Customer Service"]]){
+        if(Object.prototype.hasOwnProperty.call(c,key)&&c[key]!==c["previous_"+key]&&String(c[key]||"").trim()&&c[key]!==e.comment_text)add("comment",c[key],label+" (previous comment field)");
+      }
+      const changes=[];
+      const label=v=>assignees.find(a=>a.issue_type===r.issue_type&&a.code===v)?.label||(v||"Unassigned");
+      if(e.event_type==="CREATED")changes.push("Ticket created");
+      if(e.event_type==="REFLAGGED")changes.push("Order flagged again");
+      if(e.event_type==="NETSUITE_ORDER_STATUS"&&c.order_status)changes.push("NetSuite order status: "+c.order_status);
+      if(Object.prototype.hasOwnProperty.call(c,"previous_status")&&c.previous_status!==c.new_status)changes.push("Status: "+fmt(c.previous_status)+" → "+fmt(c.new_status));
+      if(Object.prototype.hasOwnProperty.call(c,"previous_assignee")&&c.previous_assignee!==c.new_assignee)changes.push("Assigned: "+label(c.previous_assignee)+" → "+label(c.new_assignee));
+      if(Object.prototype.hasOwnProperty.call(c,"previous_substitute")&&c.previous_substitute!==c.new_substitute)changes.push(c.new_substitute?(c.new_substitute===r.substitute_item_id&&r.substitute_item_name?"Substitute selected: "+r.substitute_item_name:"Substitute changed"):"Substitute cleared");
+      if(changes.length)add("system",changes.join(" · "));
+    }
+    return result;
+  }
+  function activityTime(r){
+    return Math.max(Date.parse(r.updated_at)||0,Date.parse(r.last_flagged_at)||0,...(Array.isArray(r.ticket_events)?r.ticket_events.map(e=>Date.parse(e.occurred_at)||0):[]));
+  }
+  function lastResponse(r){return [...ticketActivities(r)].reverse().find(e=>e.kind==="comment")||null;}
+  function daysOutstanding(r){
+    const start=Date.parse(r.first_flagged_at);if(!Number.isFinite(start))return null;
+    let end=Date.now();
+    if(closed(r))end=Date.parse(r.closed_at)||end;
+    else if(resolvedTicket(r)){const e=[...(r.ticket_events||[])].reverse().find(e=>e.changes?.new_status===r.issue_status&&e.changes?.previous_status!==e.changes?.new_status);end=Date.parse(e?.occurred_at||r.updated_at)||end;}
+    return Math.max(0,Math.floor((end-start)/86400000));
+  }
+  function ticketSort(list){
+    const order=$("ticket-sort").value||"SHIP",cmp=(a,b)=>String(a||"").localeCompare(String(b||""),undefined,{numeric:true,sensitivity:"base"});
+    return [...list].sort((a,b)=>{
+      let c=0;
+      if(order==="ACTIVITY")c=activityTime(b)-activityTime(a);
+      else if(order==="AGE")c=(daysOutstanding(b)??-1)-(daysOutstanding(a)??-1);
+      else if(order==="ASSIGNEE")c=cmp(a.assigned_label||"~Unassigned",b.assigned_label||"~Unassigned");
+      else if(order==="ORDER")c=cmp(a.document_number,b.document_number);
+      else c=cmp(a.ship_date||"9999",b.ship_date||"9999");
+      return c||cmp(a.document_number,b.document_number);
+    });
+  }
+  function ticketMeta(label,value){return `<div class="detail"><small>${esc(label)}</small><strong>${esc(fmt(value))}</strong></div>`;}
+  function ticketSelect(id,field,values,current,disabled){
+    return `<select id="${field}-${esc(id)}" data-ticket-field="${field}" data-ticket-id="${esc(id)}" ${disabled?"disabled":""}>${values.map(([v,label])=>`<option value="${esc(v)}" ${v===(current||"")?"selected":""}>${esc(label)}</option>`).join("")}</select>`;
+  }
+  function activityMarkup(e){
+    const author=e.author||(e.kind==="system"?"System":"Author not recorded"),stamp=e.at?time(e.at):"Date not recorded";
+    if(e.kind==="system")return `<div class="ticket-system">${esc(e.body)} · ${esc(author)} · ${esc(stamp)}</div>`;
+    const initials=author.split(/\s+/).map(s=>s[0]).join("").slice(0,2).toUpperCase();
+    return `<div class="ticket-comment"><span class="ticket-avatar" aria-hidden="true">${esc(initials)}</span><div class="ticket-comment-body"><div class="ticket-comment-meta"><strong>${esc(author)}</strong>${e.department?`<span class="muted">${esc(e.department)}</span>`:""}<span class="muted">${esc(stamp)}</span>${e.source?`<span class="ticket-source">${esc(e.source)}</span>`:""}</div><div class="ticket-comment-text">${esc(e.body)}</div></div></div>`;
+  }
+  function ticketCard(r){
+    const id=r.id,d=ticketDraft(id),archived=closed(r),disabled=archived||ticketBusy||writeStale;
+    const activities=ticketActivities(r),comments=activities.filter(e=>e.kind==="comment"),response=lastResponse(r),expanded=expandedTickets.has(id);
+    const visible=expanded?activities:activities.filter(e=>e.kind==="comment"?comments.slice(-3).includes(e):activities.filter(x=>x.kind==="system").slice(-2).includes(e));
+    const href=/^\d+$/.test(String(r.sales_order_internal_id||""))?`https://4525056.app.netsuite.com/app/accounting/transactions/salesord.nl?id=${encodeURIComponent(r.sales_order_internal_id)}`:null;
+    const orderLink=href?`<a href="${href}" target="_blank" rel="noopener noreferrer" title="Open in NetSuite">${esc(r.document_number)} ↗</a>`:esc(r.document_number);
+    const ownerValues=[["","Unassigned"],...assignees.filter(a=>a.issue_type===r.issue_type).map(a=>[a.code,a.label])];
+    const statusValues=definitions[r.issue_type].statuses.map(s=>[s,s]);
+    const scopeLabel=archived?"Order closed · read-only":resolvedTicket(r)?"Resolved ticket":"Open ticket";
+    const meta=[["Order Date",date(r.order_date)],["Ship Date",date(r.ship_date)],["Days Outstanding",num(daysOutstanding(r))],["Last Activity",activityTime(r)?time(new Date(activityTime(r)).toISOString()):"—"]];
+    if(r.issue_type!=="ADDRESS"){meta.push(["Item",r.item_name||"Entire order"],["Quantity",num(r.quantity)]);}
+    if(r.current_item_status)meta.push(["Current Item Status",r.current_item_status]);
+    let sub="";
+    if(r.issue_type==="CS_OUT_OF_STOCK"){
+      sub=`<div class="ticket-substitute"><div class="row"><div><span class="muted">Substitute Item</span><div><strong>${esc(r.substitute_item_name||"No substitute available")}</strong></div></div>${archived?"":`<button type="button" class="secondary" data-ticket-clear-sub="${esc(id)}" ${disabled||!r.substitute_item_id?"disabled":""}>No substitute available</button>`}</div>${archived?"":`<div class="field" style="margin-top:9px"><label for="ticket-search-${esc(id)}">Find substitute</label><div class="inline-search"><input id="ticket-search-${esc(id)}" type="search" data-ticket-query="${esc(id)}" value="${esc(d.query)}" placeholder="Search Task Tracker items" ${disabled?"disabled":""}><button type="button" class="secondary" data-ticket-find="${esc(id)}" ${disabled||d.searching?"disabled":""}>${d.searching?"Searching...":"Search"}</button></div>${d.results.length?`<select aria-label="Select substitute for ${esc(r.document_number)}" data-ticket-field="substitute_item_id" data-ticket-id="${esc(id)}" ${disabled?"disabled":""}><option value="">Select and save a substitute...</option>${d.results.map(i=>`<option value="${esc(i.id)}">${esc(i.item_name+(i.is_active?"":" (inactive)"))}</option>`).join("")}</select>`:d.searched&&!d.searching?'<span class="muted">No matching items.</span>':""}</div>`}</div>`;
+    }
+    return `<article class="ticket-card" id="ticket-${esc(id)}" data-archived="${archived}"><div class="ticket-head"><div><h3>${orderLink}</h3><div class="muted">${esc(definitions[r.issue_type].title)} · ${esc(fmt(r.sales_order_type))}</div><div class="ticket-last">Last response: ${response?esc(response.author||"Author not recorded")+(response.department?" · "+esc(response.department):"")+(response.at?" · "+esc(time(response.at)):""):"No comments yet"}</div></div><div class="row">${pill(r.issue_status)}${pill(r.order_status)}<span class="ticket-source">${esc(scopeLabel)}</span></div></div><div class="ticket-body"><div class="ticket-meta">${meta.map(([l,v])=>ticketMeta(l,v)).join("")}</div><div class="ticket-controls"><div class="field"><label for="assigned_to-${esc(id)}">Assigned To</label>${ticketSelect(id,"assigned_to",ownerValues,r.assigned_to,disabled)}</div><div class="field"><label for="issue_status-${esc(id)}">Ticket Status</label>${ticketSelect(id,"issue_status",statusValues,r.issue_status,disabled)}</div>${sub}</div>${d.error?`<div class="message" data-kind="error" role="alert">${esc(d.error)}</div>`:""}<section class="ticket-conversation"><div class="row"><h3>Conversation <span class="muted">(${comments.length} ${comments.length===1?"comment":"comments"})</span></h3>${activities.length>visible.length||expanded?`<button type="button" class="secondary" data-ticket-expand="${esc(id)}">${expanded?"Show recent activity":"Show all activity ("+activities.length+")"}</button>`:""}</div><div class="ticket-activity">${visible.length?visible.map(activityMarkup).join(""):empty("No activity yet. Add the first comment.")}</div>${archived?'<p class="muted">This order is closed in NetSuite. The ticket history is retained.</p>':`<div class="ticket-compose"><div class="field"><label for="ticket-comment-${esc(id)}">Add Comment</label><textarea id="ticket-comment-${esc(id)}" data-ticket-comment="${esc(id)}" maxlength="10000" placeholder="Add an update, question or response..." ${disabled?"disabled":""}>${esc(d.comment)}</textarea></div><div class="row" style="justify-content:flex-end"><button class="primary" type="button" data-ticket-post="${esc(id)}" ${disabled||!d.comment.trim()?"disabled":""}>Post Comment</button></div></div>`}</section></div></article>`;
+  }
+  function renderTickets(){
+    $("bulk-bar").hidden=true;$("group-filter").hidden=true;
+    const all=rows.filter(r=>r.issue_type===type),open=all.filter(openTicket);
+    $("ticket-open-count").textContent=`(${num(open.length)})`;$("ticket-my-count").textContent=`(${num(open.filter(mineTicket).length)})`;
+    $("ticket-resolved-count").textContent=hasHistory?`(${num(all.filter(resolvedTicket).length)})`:"";$("ticket-all-count").textContent=hasHistory?`(${num(all.length)})`:"";
+    document.querySelectorAll("[data-ticket-scope]").forEach(b=>{const active=b.dataset.ticketScope===ticketScope;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
+    const oldOwner=$("ticket-assignee-filter").value;
+    $("ticket-assignee-filter").innerHTML=option("","All Assignees")+option("__unassigned","Unassigned")+assignees.filter(a=>a.issue_type===type).map(a=>option(a.code,a.label)).join("");
+    $("ticket-assignee-filter").value=oldOwner;
+    const list=ticketSort(filterRows()),size=15,pages=Math.max(1,Math.ceil(list.length/size));page=Math.min(page,pages);
+    $("view-note").textContent="Assignments and status changes save immediately. Post comments to the permanent conversation. Resolved tickets leave Open Tickets but remain editable while the NetSuite order is open. Cancel records a resolution decision, not a NetSuite cancellation.";
+    $("ticket-list").innerHTML=list.length?list.slice((page-1)*size,page*size).map(ticketCard).join(""):empty("No tickets match the selected filters.");
+    $("row-count").textContent=`${num(list.length)} tickets · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;
+  }
+  async function updateTicket(id,patch={},comment=null){
+    if(ticketBusy||writeStale)return;
+    const r=rows.find(x=>x.id===id);if(!r||r.issue_type==="RETAIL_BACKORDER"||closed(r))return;
+    const d=ticketDraft(id);if(comment!==null&&!comment.trim())return;
+    d.error="";ticketBusy=true;render();
+    try{
+      const result=await rpc("update_order_resolution_issue",{p_issue_id:id,p_patch:{...patch,expected_updated_at:r.updated_at},p_comment:comment});
+      if(!result?.success)throw Error("Ticket update was not confirmed.");
+      if(comment!==null)d.comment="";
+      if(Object.prototype.hasOwnProperty.call(patch,"substitute_item_id")){d.results=[];d.query="";d.searched=false;}
+      message(comment!==null?"Comment posted.":"Ticket updated.","success");
+      try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Update saved, but refreshing failed. Click Refresh before editing again: "+error.message));}
+    }catch(error){d.error=error.message||String(error);fail(error);}
+    finally{ticketBusy=false;render();}
+  }
+  async function findTicketSubstitutes(id){
+    const r=rows.find(x=>x.id===id),d=ticketDraft(id);if(!r||r.issue_type!=="CS_OUT_OF_STOCK"||closed(r)||ticketBusy||writeStale||d.searching)return;
+    const query=d.query.trim();if(!query){d.error="Enter part of an item name.";render();return;}
+    d.searching=true;d.searched=false;d.error="";d.results=[];render();
+    try{const result=await rpc("search_order_resolution_items",{p_search:query});if(d.query.trim()===query){d.results=Array.isArray(result)?result:[];d.searched=true;}}
+    catch(error){d.error=error.message||String(error);}
+    finally{d.searching=false;render();}
   }
   function selectionStats(list){
     return {items:new Set(list.map(r=>itemKey(r)||"(unidentified item)")).size,lines:list.length,units:list.reduce((n,r)=>n+(r.quantity!=null&&Number.isFinite(Number(r.quantity))?Number(r.quantity):0),0),mixed:new Set(list.map(r=>r.issue_status||"Unknown")).size>1};
@@ -354,7 +491,13 @@
     try{
       const id=await rpc("add_order_resolution_issue",{p_type:currentType,p_order_id:r.sales_order_internal_id,p_source_key:r.line_unique_key,p_order_level:currentType==="ADDRESS"||$("add-scope").value==="order"});
       $("add-dialog").close();message("Order added or existing issue retained.","success");$("order-status").value="OPEN";$("issue-status").value="";$("search").value="";page=1;
-      try{await load(hasHistory);if(id)await openIssue(id);}catch(error){fail(Error("Issue saved, but refreshing failed: "+error.message));}
+      try{
+        if(isTicket()){$("order-status").value="ALL";ticketScope="OPEN";}
+        await load(hasHistory);
+        const added=rows.find(r=>r.id===id);
+        if(isTicket()&&added){if(resolvedTicket(added)){ticketScope="RESOLVED";if(!hasHistory)await load(true);else render();}document.getElementById("ticket-"+id)?.scrollIntoView?.({block:"nearest"});}
+        else if(id&&!isTicket())await openIssue(id);
+      }catch(error){fail(Error("Issue saved, but refreshing failed: "+error.message));}
     }catch(error){fail(error,"add-error");}
     finally{adding=false;$("close-add").disabled=false;$("find-order").disabled=false;$("order-results").querySelectorAll("button").forEach(b=>b.disabled=false);}
   }
@@ -364,6 +507,31 @@
   $("refresh").addEventListener("click",()=>load(hasHistory||wantsHistory()).then(ok=>{if(ok)message("Order Resolution Center refreshed.","success");}).catch(fail));
   $("search").addEventListener("input",()=>{page=1;render();});
   $("proc-filter").addEventListener("change",()=>{page=1;render();});
+  $("ticket-assignee-filter").addEventListener("change",()=>{page=1;render();});
+  $("ticket-sort").addEventListener("change",()=>{page=1;render();});
+  document.querySelectorAll("[data-ticket-scope]").forEach(b=>b.addEventListener("click",async()=>{
+    if(ticketBusy)return;ticketScope=b.dataset.ticketScope;page=1;$("order-status").value="ALL";$("issue-status").value="";
+    if(wantsHistory()&&!hasHistory){try{await load(true);}catch(e){fail(e);}}else render();
+  }));
+  $("ticket-list").addEventListener("input",e=>{
+    const t=e.target;
+    if(t.dataset.ticketComment!==undefined){const d=ticketDraft(t.dataset.ticketComment);d.comment=t.value;const post=t.closest(".ticket-card")?.querySelector("[data-ticket-post]");if(post)post.disabled=ticketBusy||writeStale||!d.comment.trim();}
+    if(t.dataset.ticketQuery!==undefined)ticketDraft(t.dataset.ticketQuery).query=t.value;
+  });
+  $("ticket-list").addEventListener("change",e=>{
+    const t=e.target,id=t.dataset.ticketId,field=t.dataset.ticketField;if(!id||!["assigned_to","issue_status","substitute_item_id"].includes(field)||ticketBusy||writeStale)return;
+    const r=rows.find(x=>x.id===id);if(!r||closed(r)||r.issue_type==="RETAIL_BACKORDER"||(field==="substitute_item_id"&&!t.value))return;
+    const v=t.value||null;if((r[field]||null)===v)return;updateTicket(id,{[field]:v}).catch(fail);
+  });
+  $("ticket-list").addEventListener("click",e=>{
+    const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+    if(d.ticketExpand!==undefined){if(expandedTickets.has(d.ticketExpand))expandedTickets.delete(d.ticketExpand);else expandedTickets.add(d.ticketExpand);render();return;}
+    if(ticketBusy||writeStale)return;
+    if(d.ticketPost!==undefined){const comment=ticketDraft(d.ticketPost).comment.trim();if(comment)updateTicket(d.ticketPost,{},comment).catch(fail);return;}
+    if(d.ticketFind!==undefined){findTicketSubstitutes(d.ticketFind).catch(fail);return;}
+    if(d.ticketClearSub!==undefined){updateTicket(d.ticketClearSub,{substitute_item_id:null}).catch(fail);}
+  });
+  $("ticket-list").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset.ticketQuery!==undefined){e.preventDefault();findTicketSubstitutes(e.target.dataset.ticketQuery).catch(fail);}});
   $("issue-status").addEventListener("change",()=>{page=1;render();});
   $("order-status").addEventListener("change",async()=>{page=1;if(wantsHistory()&&!hasHistory){try{await load(true);}catch(e){fail(e);}}else render();});
   $("line-view").addEventListener("click",()=>{view="line";page=1;render();});
