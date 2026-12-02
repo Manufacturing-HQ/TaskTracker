@@ -94,9 +94,10 @@
     shipping_team: {
       label: "Shipping Team",
       href: "shipping-team.html",
-      pages: ["shipping-team.html","sales-order-dashboard.html","pps-operations.html"],
+      pages: ["shipping-team.html","sales-order-dashboard.html","pps-operations.html","order-resolution-center.html"],
       children: [
         ["Sales Order Dashboard","sales-order-dashboard.html",{permission:"sales_order_dashboard.view"}],
+        ["Order Resolution Center","order-resolution-center.html",{adminOnly:true}],
         ["Pick Batches","pps-operations.html#pick",{permission:"pps.pick_batch.create"}],
         ["PPS QA Queue","pps-operations.html#qa",{permission:"pps.qa.process"}],
         ["Cosmetic Rejections","pps-operations.html#cosmetic",{permission:"pps.cosmetic.manage"}],
@@ -190,6 +191,7 @@
     const [path, hash = ""] = String(href || "").split("#");
     const page = (path.split("/").pop() || currentPage).toLowerCase();
     if (page !== currentPage) return false;
+    if (currentPage === "order-resolution-center.html" && !hash) return true;
     const currentHash = String(location.hash || "").replace(/^#/,"").toLowerCase();
     if (currentPage === "pps-operations.html" && hash.toLowerCase() === "pick" && !currentHash) return true;
     if (!hash) return !location.hash;

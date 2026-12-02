@@ -152,7 +152,8 @@
     if(["Ready to Pick - Stalled","Printed - Stalled","GWO - Stalled","PWO - Stalled"].includes(s)) return "status-stalled";
     if(s==="On Hold Review") return "status-hold";
     if(s==="Out of Stock Review") return "status-oos-review";
-    if(s==="Out of Stock - Procurement") return "status-oos-proc";
+    if(["Out of Stock - Procurement","Out of Stock - Procurement (Ordered)"].includes(s)) return "status-oos-proc";
+    if(s==="Out of Stock - Procurement (Cancel)") return "status-cancel";
     if(s==="Out of Stock - CS") return "status-oos-cs";
     if(s==="Out of Stock - Component") return "status-oos-component";
     if(s==="Out of Stock - External Packaging") return "status-oos-packaging";
@@ -698,6 +699,11 @@
 
     const status=$("detail-status").value;
     const comment=$("detail-comment").value.trim()||null;
+    if(status===row.item_status && ["Out of Stock - Procurement (Cancel)","Out of Stock - Procurement (Ordered)"].includes(status)){
+      if(comment) await addComment();
+      else setMessage("This status is managed by the Order Resolution Center.");
+      return;
+    }
     await updateItemStatus([row],status,comment);
     $("detail-comment").value="";
     setMessage('Item Status updated to "'+status+'". Item Status Date was refreshed.',"success");
