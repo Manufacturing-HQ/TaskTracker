@@ -5,7 +5,7 @@
   if(!config||!window.supabase){$("access-message").textContent="Task Tracker configuration failed to load.";return;}
   const client=window.supabase.createClient(config.supabaseUrl,config.supabasePublishableKey,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false}});
   const definitions={
-    RETAIL_BACKORDER:{title:"Retail Back Orders",hash:"retail-back-orders",description:"Persistent Procurement escalations. Current Item Status may change without removing the record.",statuses:["Pending Procurement Review","Out of Stock","Can't Source","Purchase Price Too High","Ordered","Invalid"]},
+    RETAIL_BACKORDER:{title:"Retail Back Orders",hash:"retail-back-orders",description:"Persistent Procurement escalations. Current Item Status may change without removing the record.",statuses:["Pending Procurement Review","Out of Stock","Can't Source","Purchase Price Too High","Ordered","Invalid","Covered in House","Solid Keys","Web Order"]},
     CS_OUT_OF_STOCK:{title:"Out of Stock - Customer Service",hash:"out-of-stock-cs",description:"Coordinate substitutes, customer responses and order updates.",statuses:["Pending Review","Awaiting Customer Response","Order Updated","Cancel","Resolved"]},
     ADDRESS:{title:"Address Issues",hash:"address-issues",description:"One issue per order. Assign responsibility and retain every comment.",statuses:["Pending Review","Awaiting Customer Response","Address Updated","Cancel","Resolved"]},
     KEY_CUT:{title:"Key Cut Issues",hash:"key-cut-issues",description:"Add an order or an affected order line, then track assignment and resolution.",statuses:["Pending Review","Awaiting Customer Response","Information Updated","Cancel","Resolved"]}
@@ -28,7 +28,7 @@
   function message(text="",kind="info",id="message"){const e=$(id);e.textContent=text;e.dataset.kind=kind;e.hidden=!text;}
   function fail(error,id="message"){message(error?.message||String(error),"error",id);}
   function option(v,label=v){return `<option value="${esc(v)}">${esc(label)}</option>`;}
-  function pill(v){const s=String(v||"");const cls=/^(Ordered|Resolved|Order Updated|Address Updated|Information Updated|Billed|Closed)$/.test(s)?"good":/Cancel|Can't Source|Too High|Invalid/.test(s)?"bad":/Pending|Awaiting|Not Listed|Out of Stock/.test(s)?"wait":"";return `<span class="pill ${cls}">${esc(fmt(v))}</span>`;}
+  function pill(v){const s=String(v||"");const cls=/^(Ordered|Covered in House|Solid Keys|Web Order|Resolved|Order Updated|Address Updated|Information Updated|Billed|Closed)$/.test(s)?"good":/Cancel|Can't Source|Too High|Invalid/.test(s)?"bad":/Pending|Awaiting|Not Listed|Out of Stock/.test(s)?"wait":"";return `<span class="pill ${cls}">${esc(fmt(v))}</span>`;}
   function cell(v,cls=""){return `<td${cls?` class="${cls}"`:""}>${esc(fmt(v))}</td>`;}
   function commentCell(v){return `<td class="comment-cell" title="${esc(v||"")}">${esc(fmt(v))}</td>`;}
   function empty(text){return `<div class="empty">${esc(text)}</div>`;}
@@ -108,6 +108,7 @@
       if(type==="RETAIL_BACKORDER"){
         const need=$("proc-filter").value,current=r.current_item_status;
         if(need==="NEEDS"&&current!=="Out of Stock - Procurement")return false;
+        if(need==="ACKNOWLEDGEMENT"&&r.issue_status!=="Pending Procurement Review")return false;
         if(need==="OTHER"&&["Out of Stock - Procurement","Out of Stock - Procurement (Ordered)","Out of Stock - Procurement (Cancel)"].includes(current))return false;
         if(need==="ORDERED"&&r.issue_status!=="Ordered")return false;
         if(need==="CANCEL"&&!cancelStatuses.includes(r.issue_status))return false;
@@ -134,7 +135,7 @@
   function eligible(r){return r.issue_type==="RETAIL_BACKORDER"&&!closed(r);}
   function quickStatus(r){
     if(closed(r))return pill(r.issue_status);
-    const statuses=definitions.RETAIL_BACKORDER.statuses,tone=r.issue_status==="Ordered"?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
+    const statuses=definitions.RETAIL_BACKORDER.statuses,tone=["Ordered","Covered in House","Solid Keys","Web Order"].includes(r.issue_status)?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
     return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
   }
   function lineTable(list){
@@ -169,7 +170,7 @@
     const slice=display.slice((page-1)*pageSize,page*pageSize);
     $("line-view").classList.toggle("active",!summary);$("item-view").classList.toggle("active",summary);
     $("group-filter").hidden=!groupFilter;$("group-label").textContent=groupFilter?"Item filter: "+groupFilter:"";
-    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = Pending Procurement Review; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
+    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
     $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;updateSelectionBar(list,slice);
   }
