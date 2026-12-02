@@ -20,6 +20,9 @@
   const closed=r=>!!r.closed_at;
   const pageSize=75;
   let rows=[],assignees=[],type=null,view="line",groupFilter="",page=1,hasHistory=false,loadSerial=0,editing=null,substituteId=null,substituteName="",addResults=[],addSerial=0,itemSerial=0,saving=false,adding=false;
+  const sortStates=new Map(),selected=new Set(),bulkChosen=new Set();
+  const cancelStatuses=["Out of Stock","Can't Source","Purchase Price Too High"];
+  let bulkCandidates=[],procBusy=false,writeStale=false;
   const token=()=>sessionStorage.getItem(config.sessionStorageKey);
   async function rpc(name,args={}){const t=token();if(!t)throw Error("Sign in again to continue.");const {data,error}=await client.rpc(name,{p_session_token:t,...args});if(error)throw Error(error.message||"Request failed.");return data;}
   function message(text="",kind="info",id="message"){const e=$(id);e.textContent=text;e.dataset.kind=kind;e.hidden=!text;}
@@ -29,16 +32,51 @@
   function cell(v,cls=""){return `<td${cls?` class="${cls}"`:""}>${esc(fmt(v))}</td>`;}
   function commentCell(v){return `<td class="comment-cell" title="${esc(v||"")}">${esc(fmt(v))}</td>`;}
   function empty(text){return `<div class="empty">${esc(text)}</div>`;}
-  function table(headers,body){return `<table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;}
+  function table(headers,body,sortable=false){
+    const state=sortStates.get(sortKey());
+    return `<table><thead><tr>${headers.map(h=>{
+      if(h==="__select")return `<th class="select-col"><input type="checkbox" id="select-page" aria-label="Select all open lines on this page" title="Select all open lines on this page" ${procBusy||writeStale?"disabled":""}></th>`;
+      const spec=sortable?sortSpec(h):null;if(!spec)return `<th>${esc(h)}</th>`;
+      const active=state?.header===h;
+      return `<th aria-sort="${active?(state.direction===1?"ascending":"descending"):"none"}"><button class="sort-head" type="button" data-sort="${esc(h)}" aria-pressed="${active}" title="Sort by ${esc(h)}">${esc(h)} <span class="sort-arrow">${active?(state.direction===1?"▲":"▼"):"↕"}</span></button></th>`;
+    }).join("")}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+  function sortKey(){return type+":"+(type==="RETAIL_BACKORDER"&&view==="summary"?"summary":"line");}
+  function sortSpec(h){
+    const summary=type==="RETAIL_BACKORDER"&&view==="summary";
+    const line={"Date":["order_date","date"],"Ship Date":["ship_date","date"],"Document Number":["document_number","text"],"Sales Order Type":["sales_order_type","text"],"Item":["item_name","text"],"Quantity":["quantity","number"],"Amount":["amount","number"],"Don't Order If Above":["max_line_cost","number"],"Max Unit Cost":["max_unit_cost","number"],"Total Back Orders":["total_backorders","number"],"Current Item Status":["current_item_status","text"],"Procurement Status":["issue_status","text"],"Procurement Comments":["procurement_comments","text"],"PO Number":["po_number","text"],"Expected Receipt":["expected_receipt_date","date"],"Substitute Item":["substitute_item_name","text"],"Manufacturing Comments":["manufacturing_comments","text"],"Customer Service Comments":["customer_service_comments","text"],"Issue Status":["issue_status","text"],"Assigned To":["assigned_label","text"],"Order Status":["order_status","text"],"First Flagged":["first_flagged_at","date"],"Last Flagged":["last_flagged_at","date"]};
+    const group={"Item":["name","text"],"Orders":["orderCount","number"],"Order Lines":["lines","number"],"Flagged Qty":["qty","number"],"Total Back Orders":["totalBackorders","number"],"Pending Qty":["pendingQty","number"],"Ordered Qty":["orderedQty","number"],"Cancel Qty":["cancelQty","number"],"Procurement Status":["statusLabel","text"],"Avg Line Amount":["avgLine","number"],"Weighted Avg Unit Price":["avgUnit","number"],"Max Unit Cost Range":["min","number"],"Price Variance":["varianceRatio","number"]};
+    return (summary?group:line)[h]||null;
+  }
+  function sortValue(r,spec){
+    const [key,kind]=spec,v=r[key];if(v==null||v==="")return null;
+    if(kind==="number"){const n=Number(v);return Number.isNaN(n)?null:n;}
+    if(kind==="date"){const n=Date.parse(v);return Number.isNaN(n)?null:n;}
+    return String(v);
+  }
+  function compareValues(a,b,kind,direction){
+    if(a==null&&b==null)return 0;if(a==null)return 1;if(b==null)return -1;
+    if(kind==="text")return a.localeCompare(b,undefined,{numeric:true,sensitivity:"base"})*direction;
+    return a===b?0:(a<b?-1:1)*direction;
+  }
+  function sortedRows(list){
+    const state=sortStates.get(sortKey());if(!state)return list;
+    const spec=sortSpec(state.header);if(!spec)return list;
+    return [...list].sort((a,b)=>compareValues(sortValue(a,spec),sortValue(b,spec),spec[1],state.direction));
+  }
+  function changeSort(header){
+    if(!sortSpec(header))return;
+    const key=sortKey(),prev=sortStates.get(key);sortStates.set(key,{header,direction:prev?.header===header?-prev.direction:1});page=1;render();
+  }
   function wantsHistory(){return !["Pending Fulfillment","OPEN","Not Listed"].includes($("order-status").value);}
   function setType(next,reset=true){
     type=definitions[next]?next:null;
-    if(reset){view="line";groupFilter="";page=1;$("search").value="";$("order-status").value="Pending Fulfillment";}
+    if(reset){view="line";groupFilter="";page=1;selected.clear();$("search").value="";$("proc-filter").value="";$("order-status").value=type==="RETAIL_BACKORDER"?"OPEN":"Pending Fulfillment";}
     document.querySelectorAll(".tile").forEach(b=>{const active=b.dataset.type===type;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));});
     $("overview").hidden=!!type;$("dashboard").hidden=!type;
     if(!type)return;
     const def=definitions[type];$("dashboard-title").textContent=def.title;$("dashboard-description").textContent=def.description;
-    $("add-issue").hidden=!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";
+    $("add-issue").hidden=!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";$("proc-filter-wrap").hidden=type!=="RETAIL_BACKORDER";
     if(reset)$("issue-status").innerHTML=option("","All Issue Statuses")+def.statuses.map(s=>option(s)).join("");
     render();
   }
@@ -50,7 +88,7 @@
       const payload=await rpc("get_order_resolution_center",{p_include_history:includeHistory});
       if(serial!==loadSerial)return false;
       if(payload?.viewer?.role!=="Administrator")throw Error("Administrator access is required.");
-      rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];hasHistory=includeHistory;
+      rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];hasHistory=includeHistory;writeStale=false;
       $("user-name").textContent=payload.viewer.employee_name||"Administrator";
       $("access").hidden=true;$("app").hidden=false;
       Object.keys(definitions).forEach(k=>{$("count-"+k).textContent=num(rows.filter(r=>r.issue_type===k&&!closed(r)).length);});
@@ -66,53 +104,122 @@
       if(status==="CANCELLED"&&!/^(cancelled|canceled)$/i.test(r.order_status||""))return false;
       if(!["OPEN","HISTORY","ALL","CANCELLED"].includes(status)&&r.order_status!==status)return false;
       if(issueStatus&&r.issue_status!==issueStatus)return false;
-      if(groupFilter&&itemKey(r)!==groupFilter)return false;
+      if(groupFilter&&(itemKey(r)||"(unidentified item)")!==groupFilter)return false;
+      if(type==="RETAIL_BACKORDER"){
+        const need=$("proc-filter").value,current=r.current_item_status;
+        if(need==="NEEDS"&&current!=="Out of Stock - Procurement")return false;
+        if(need==="OTHER"&&["Out of Stock - Procurement","Out of Stock - Procurement (Ordered)","Out of Stock - Procurement (Cancel)"].includes(current))return false;
+        if(need==="ORDERED"&&r.issue_status!=="Ordered")return false;
+        if(need==="CANCEL"&&!cancelStatuses.includes(r.issue_status))return false;
+      }
       return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number].some(v=>String(v??"").toLowerCase().includes(query));
     });
   }
   function summarize(list){
     const groups=new Map();
-    for(const r of list){const key=itemKey(r)||"(unidentified item)";let g=groups.get(key);if(!g){g={key,name:r.item_name||"Unidentified item",lines:0,orders:new Set(),qty:0,amount:0,pricedLines:0,pricedAmount:0,pricedQty:0,totalBackorders:0,min:null,max:null};groups.set(key,g);}
-      const q=Number(r.quantity),a=Number(r.amount),cost=Number(r.max_unit_cost);g.lines++;g.orders.add(r.sales_order_internal_id);if(r.quantity!=null&&Number.isFinite(q))g.qty+=q;
+    for(const r of list){
+      const key=itemKey(r)||"(unidentified item)";let g=groups.get(key);
+      if(!g){g={key,name:r.item_name||"Unidentified item",lines:0,orders:new Set(),qty:0,amount:0,pricedLines:0,pricedAmount:0,pricedQty:0,totalBackorders:0,min:null,max:null,statusQty:{},statusLines:{},records:[]};groups.set(key,g);}
+      const q=r.quantity!=null&&Number.isFinite(Number(r.quantity))?Number(r.quantity):0,a=Number(r.amount),cost=Number(r.max_unit_cost),s=r.issue_status||"Unknown";
+      g.lines++;g.orders.add(r.sales_order_internal_id);g.records.push(r);g.qty+=q;g.statusQty[s]=(g.statusQty[s]||0)+q;g.statusLines[s]=(g.statusLines[s]||0)+1;
       if(r.amount!=null&&Number.isFinite(a)){g.amount+=a;g.pricedLines++;if(q>0){g.pricedAmount+=a;g.pricedQty+=q;}}
       g.totalBackorders=Math.max(g.totalBackorders,Number(r.total_backorders)||0);
       if(r.max_unit_cost!=null&&Number.isFinite(cost)){g.min=g.min==null?cost:Math.min(g.min,cost);g.max=g.max==null?cost:Math.max(g.max,cost);}
     }
-    return [...groups.values()].map(g=>({...g,avgLine:g.pricedLines?g.amount/g.pricedLines:null,avgUnit:g.pricedQty?g.pricedAmount/g.pricedQty:null,variance:g.min!=null&&g.max!=null&&g.max>g.min&&(g.min<=0||(g.max-g.min)/g.min>=.10)})).sort((a,b)=>b.totalBackorders-a.totalBackorders||a.name.localeCompare(b.name));
+    return [...groups.values()].map(g=>{
+      const keys=Object.keys(g.statusLines),ratio=g.min==null||g.max==null?null:g.min<=0?(g.max>g.min?Infinity:0):(g.max-g.min)/g.min;
+      return {...g,orderCount:g.orders.size,avgLine:g.pricedLines?g.amount/g.pricedLines:null,avgUnit:g.pricedQty?g.pricedAmount/g.pricedQty:null,varianceRatio:ratio,variance:ratio!=null&&ratio>=.10,pendingQty:g.statusQty["Pending Procurement Review"]||0,orderedQty:g.statusQty.Ordered||0,cancelQty:cancelStatuses.reduce((n,s)=>n+(g.statusQty[s]||0),0),statusLabel:keys.length===1?keys[0]:"Mixed",statusDetail:keys.map(s=>s+": "+num(g.statusQty[s])+" qty / "+g.statusLines[s]+" lines").join("\n")};
+    }).sort((a,b)=>b.totalBackorders-a.totalBackorders||a.name.localeCompare(b.name));
+  }
+  function eligible(r){return r.issue_type==="RETAIL_BACKORDER"&&!closed(r);}
+  function quickStatus(r){
+    if(closed(r))return pill(r.issue_status);
+    const statuses=definitions.RETAIL_BACKORDER.statuses,tone=r.issue_status==="Ordered"?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
+    return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
   }
   function lineTable(list){
-    let headers=["Date","Ship Date","Document Number","Sales Order Type"];
+    const proc=type==="RETAIL_BACKORDER";
+    let headers=[...(proc?["__select"]:[]),"Date","Ship Date","Document Number","Sales Order Type"];
     if(type!=="ADDRESS")headers.push("Item","Quantity");
-    if(type==="RETAIL_BACKORDER")headers.push("Amount","Don't Order If Above","Max Unit Cost","Total Back Orders","Current Item Status","Procurement Status","Procurement Comments","PO Number","Expected Receipt");
+    if(proc)headers.push("Amount","Don't Order If Above","Max Unit Cost","Total Back Orders","Current Item Status","Procurement Status","Procurement Comments","PO Number","Expected Receipt");
     else if(type==="CS_OUT_OF_STOCK")headers.push("Current Item Status","Substitute Item","Manufacturing Comments","Customer Service Comments","Issue Status");
     else headers.push("Assigned To","Issue Status");
     headers.push("Order Status","First Flagged","Last Flagged","Actions");
     return table(headers,list.map(r=>{
-      let s=cell(date(r.order_date))+cell(date(r.ship_date))+`<td><button type="button" class="link-button" data-open="${esc(r.id)}">${esc(r.document_number)}</button></td>`+cell(r.sales_order_type);
+      let s=proc?`<td class="select-col">${closed(r)?"—":`<input type="checkbox" data-select-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${selected.has(r.id)?"checked":""} ${procBusy||writeStale?"disabled":""}>`}</td>`:"";
+      s+=cell(date(r.order_date))+cell(date(r.ship_date))+`<td><button type="button" class="link-button" data-open="${esc(r.id)}">${esc(r.document_number)}</button></td>`+cell(r.sales_order_type);
       if(type!=="ADDRESS")s+=cell(r.item_name)+cell(num(r.quantity),"numeric");
-      if(type==="RETAIL_BACKORDER")s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
+      if(proc)s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${quickStatus(r)}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
       else if(type==="CS_OUT_OF_STOCK")s+=`<td>${pill(r.current_item_status)}</td>`+cell(r.substitute_item_name||"No substitute available")+commentCell(r.manufacturing_comments)+commentCell(r.customer_service_comments)+`<td>${pill(r.issue_status)}</td>`;
       else s+=cell(r.assigned_label||"Unassigned")+`<td>${pill(r.issue_status)}</td>`;
       return `<tr>${s}<td>${pill(r.order_status)}</td>${cell(date(r.first_flagged_at))}${cell(date(r.last_flagged_at))}<td><button type="button" class="secondary" data-open="${esc(r.id)}">${closed(r)?"History":"Edit / History"}</button></td></tr>`;
-    }).join(""));
+    }).join(""),true);
   }
   function summaryTable(list){
-    return table(["Item","Orders","Order Lines","Flagged Qty","Total Back Orders","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance"],list.map(g=>{
-      const range=g.min==null?"—":g.min===g.max?money(g.min):money(g.min)+" – "+money(g.max);
-      return `<tr><td><button class="link-button" type="button" data-group="${esc(g.key)}">${esc(g.name)}</button></td>${cell(num(g.orders.size),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}</tr>`;
-    }).join(""));
+    return table(["Item","Orders","Order Lines","Flagged Qty","Total Back Orders","Pending Qty","Ordered Qty","Cancel Qty","Procurement Status","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance","Actions"],list.map(g=>{
+      const range=g.min==null?"—":g.min===g.max?money(g.min):money(g.min)+" – "+money(g.max),canUpdate=g.records.some(eligible)&&!procBusy&&!writeStale;
+      return `<tr><td><button class="link-button" type="button" data-group="${esc(g.key)}">${esc(g.name)}</button></td>${cell(num(g.orderCount),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(num(g.pendingQty),"numeric")}${cell(num(g.orderedQty),"numeric")}${cell(num(g.cancelQty),"numeric")}<td title="${esc(g.statusDetail)}">${pill(g.statusLabel)}</td>${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}<td><button class="primary" type="button" data-group-update="${esc(g.key)}" ${canUpdate?"":"disabled"}>Update Status</button></td></tr>`;
+    }).join(""),true);
   }
   function render(){
     if(!type)return;
     const list=filterRows(),summary=type==="RETAIL_BACKORDER"&&view==="summary";
-    const display=summary?summarize(list):list;
-    const pages=Math.max(1,Math.ceil(display.length/pageSize));page=Math.min(page,pages);
+    const allowed=new Set(list.filter(eligible).map(r=>r.id));for(const id of selected)if(!allowed.has(id))selected.delete(id);
+    const display=sortedRows(summary?summarize(list):list),pages=Math.max(1,Math.ceil(display.length/pageSize));page=Math.min(page,pages);
     const slice=display.slice((page-1)*pageSize,page*pageSize);
     $("line-view").classList.toggle("active",!summary);$("item-view").classList.toggle("active",summary);
     $("group-filter").hidden=!groupFilter;$("group-label").textContent=groupFilter?"Item filter: "+groupFilter:"";
-    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders is outstanding Sales Order + Transfer Order priority quantity, counted once per item. Red highlights a unit cost range ≥10% above the lowest cap. Click an item to view its order lines.":"Don't Order If Above = line Amount × 55%. Max Unit Cost divides that cap by Quantity. The Procurement status is independent of the live Item Status."):"Archived order records are read-only. Open an issue to edit its status, assignment or comments and see the permanent history.";
+    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = Pending Procurement Review; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Red highlights a unit cost range ≥10%. Click Update Status to select open lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
-    $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;
+    $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;updateSelectionBar(list,summary?[]:slice);
+  }
+  function updateSelectionBar(list=filterRows(),slice=null){
+    const isLine=type==="RETAIL_BACKORDER"&&view==="line";$("bulk-bar").hidden=!isLine;if(!isLine)return;
+    const available=list.filter(eligible);$("bulk-count").textContent=`${num(selected.size)} of ${num(available.length)} open lines selected`;
+    $("bulk-open").disabled=!selected.size||procBusy||writeStale;$("clear-selected").disabled=!selected.size||procBusy;
+    $("select-matching").disabled=!available.length||selected.size===available.length||procBusy||writeStale;
+    const head=$("select-page");
+    if(head){const pageRows=(slice||sortedRows(list).slice((page-1)*pageSize,page*pageSize)).filter(eligible),checked=pageRows.filter(r=>selected.has(r.id)).length;head.checked=pageRows.length>0&&checked===pageRows.length;head.indeterminate=checked>0&&checked<pageRows.length;head.disabled=!pageRows.length||procBusy||writeStale;}
+  }
+  function selectedMatching(){return filterRows().filter(r=>eligible(r)&&selected.has(r.id));}
+  function openBulk(candidates,title,preselect=false){
+    if(procBusy||writeStale||$("bulk-dialog").open)return;
+    bulkCandidates=candidates.filter(eligible);if(!bulkCandidates.length)return;
+    bulkChosen.clear();if(preselect)bulkCandidates.forEach(r=>bulkChosen.add(r.id));
+    $("bulk-title").textContent=title;$("bulk-scope").textContent=`${num(bulkCandidates.length)} matching open order line(s). Only checked lines are affected.`;
+    $("bulk-status").innerHTML=option("","Choose Procurement Status...")+definitions.RETAIL_BACKORDER.statuses.map(s=>option(s)).join("");$("bulk-status").value="";
+    $("bulk-po").value="";$("bulk-comment").value="";message("","info","bulk-error");renderBulk();$("bulk-dialog").showModal();
+  }
+  function renderBulk(){
+    $("bulk-lines").innerHTML=bulkCandidates.length?table(["Select","Document Number","Item","Quantity","Max Unit Cost","Current Item Status","Procurement Status","Order Status"],bulkCandidates.map(r=>`<tr><td class="select-col"><input type="checkbox" data-bulk-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${bulkChosen.has(r.id)?"checked":""} ${procBusy?"disabled":""}></td>${cell(r.document_number)}${cell(r.item_name)}${cell(num(r.quantity),"numeric")}${cell(money(r.max_unit_cost),"numeric")}<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td><td>${pill(r.order_status)}</td></tr>`).join("")):empty("No open lines to update.");
+    $("bulk-dialog-count").textContent=`${num(bulkChosen.size)} of ${num(bulkCandidates.length)} selected${bulkChosen.size>500?" (maximum 500 per batch)":""}`;
+    $("bulk-apply").disabled=procBusy||writeStale||bulkChosen.size<1||bulkChosen.size>500||!$("bulk-status").value;
+    $("bulk-select-all").disabled=procBusy||bulkChosen.size===bulkCandidates.length;$("bulk-select-none").disabled=procBusy||bulkChosen.size===0;
+    $("bulk-status").disabled=procBusy;$("bulk-po").disabled=procBusy;$("bulk-comment").disabled=procBusy;$("bulk-close").disabled=procBusy;
+  }
+  async function applyBulk(){
+    if(procBusy||writeStale||!$("bulk-status").value)return;
+    const list=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));if(!list.length||list.length>500)return;
+    const status=$("bulk-status").value,po=$("bulk-po").value.trim()||null,comment=$("bulk-comment").value.trim()||null;
+    if(!window.confirm(`Apply "${status}" to ${list.length} selected order line(s)?`))return;
+    procBusy=true;renderBulk();render();message("","info","bulk-error");
+    try{
+      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at})),p_status:status,p_po_number:po,p_comment:comment});
+      $("bulk-dialog").close();list.forEach(r=>selected.delete(r.id));bulkChosen.clear();
+      message(`${num(result.updated_count)} Procurement line(s) updated. ${num(result.sales_order_status_updated_count)} Sales Order item status(es) synchronized.`,"success");
+      try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Updates saved, but refreshing failed. Click Refresh before making further changes: "+error.message));}
+    }catch(error){fail(error,"bulk-error");}
+    finally{procBusy=false;render();if($("bulk-dialog").open)renderBulk();}
+  }
+  async function quickUpdate(id,status){
+    const r=rows.find(x=>x.id===id);if(!r||!eligible(r)||procBusy||writeStale||r.issue_status===status||!definitions.RETAIL_BACKORDER.statuses.includes(status))return;
+    procBusy=true;render();message("Saving Procurement status...");
+    try{
+      const result=await rpc("update_order_resolution_issue",{p_issue_id:id,p_patch:{issue_status:status,expected_updated_at:r.updated_at},p_comment:null});
+      message(result?.sales_order_status_updated?"Procurement status saved. Sales Order item status updated.":"Procurement status saved.","success");
+      try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Status saved, but refreshing failed. Click Refresh before making further changes: "+error.message));}
+    }catch(error){fail(error);}
+    finally{procBusy=false;render();}
   }
   function detail(label,v){return `<div class="detail"><small>${esc(label)}</small><strong>${esc(fmt(v))}</strong></div>`;}
   function field(id,label,content,full=false){return `<div class="field${full?" full":""}"><label for="${id}">${esc(label)}</label>${content}</div>`;}
@@ -145,6 +252,7 @@
   }
   async function openIssue(id){
     const r=rows.find(x=>x.id===id);if(!r)return;
+    if(procBusy||writeStale){message("Finish the current update or refresh before opening an issue.","error");return;}
     editing=r;substituteId=r.substitute_item_id||null;substituteName=r.substitute_item_name||"";itemSerial++;
     $("issue-title").textContent=r.document_number+" · "+definitions[r.issue_type].title;
     $("issue-subtitle").textContent=[r.item_name,r.order_status,closed(r)?"Archived · read-only":null].filter(Boolean).join(" · ");
@@ -177,7 +285,7 @@
     }finally{if(serial===itemSerial&&$("sub-find"))$("sub-find").disabled=false;}
   }
   async function saveIssue(){
-    const r=editing;if(!r||closed(r)||saving)return;
+    const r=editing;if(!r||closed(r)||saving||procBusy||writeStale)return;
     saving=true;$("save-issue").disabled=true;$("close-issue").disabled=true;message("","info","issue-error");
     const patch={expected_updated_at:r.updated_at,issue_status:$("edit-status").value};
     if(r.issue_type==="RETAIL_BACKORDER"){patch.procurement_comments=$("edit-proc").value;patch.po_number=$("edit-po").value;patch.expected_receipt_date=$("edit-eta").value||null;}
@@ -224,6 +332,7 @@
   $("back-overview").addEventListener("click",()=>navigate(null));
   $("refresh").addEventListener("click",()=>load(hasHistory||wantsHistory()).then(ok=>{if(ok)message("Order Resolution Center refreshed.","success");}).catch(fail));
   $("search").addEventListener("input",()=>{page=1;render();});
+  $("proc-filter").addEventListener("change",()=>{page=1;render();});
   $("issue-status").addEventListener("change",()=>{page=1;render();});
   $("order-status").addEventListener("change",async()=>{page=1;if(wantsHistory()&&!hasHistory){try{await load(true);}catch(e){fail(e);}}else render();});
   $("line-view").addEventListener("click",()=>{view="line";page=1;render();});
@@ -231,7 +340,30 @@
   $("clear-group").addEventListener("click",()=>{groupFilter="";page=1;render();});
   $("prev").addEventListener("click",()=>{page=Math.max(1,page-1);render();});
   $("next").addEventListener("click",()=>{page++;render();});
-  $("table").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.open)openIssue(b.dataset.open).catch(fail);else if(b.dataset.group!==undefined){groupFilter=b.dataset.group;view="line";page=1;render();}});
+  $("table").addEventListener("click",e=>{
+    const b=e.target.closest("button");if(!b)return;
+    if(b.dataset.sort!==undefined){changeSort(b.dataset.sort);return;}
+    if(b.dataset.open){openIssue(b.dataset.open).catch(fail);return;}
+    if(b.dataset.groupUpdate!==undefined){const g=summarize(filterRows()).find(x=>x.key===b.dataset.groupUpdate);if(g)openBulk(g.records,"Update Procurement Status · "+g.name);return;}
+    if(b.dataset.group!==undefined){groupFilter=b.dataset.group;view="line";page=1;render();}
+  });
+  $("table").addEventListener("change",e=>{
+    const t=e.target;if(procBusy||writeStale)return;
+    if(t.dataset.quickStatus!==undefined){quickUpdate(t.dataset.quickStatus,t.value).catch(fail);return;}
+    if(t.dataset.selectLine!==undefined){if(t.checked)selected.add(t.dataset.selectLine);else selected.delete(t.dataset.selectLine);updateSelectionBar();return;}
+    if(t.id==="select-page"){sortedRows(filterRows()).slice((page-1)*pageSize,page*pageSize).filter(eligible).forEach(r=>{if(t.checked)selected.add(r.id);else selected.delete(r.id);});render();}
+  });
+  $("select-matching").addEventListener("click",()=>{if(procBusy||writeStale)return;filterRows().filter(eligible).forEach(r=>selected.add(r.id));render();});
+  $("clear-selected").addEventListener("click",()=>{selected.clear();render();});
+  $("bulk-open").addEventListener("click",()=>openBulk(selectedMatching(),"Update Selected Procurement Lines",true));
+  $("bulk-close").addEventListener("click",()=>{if(!procBusy)$("bulk-dialog").close();});
+  $("bulk-dialog").addEventListener("cancel",e=>{if(procBusy)e.preventDefault();});
+  $("bulk-dialog").addEventListener("close",()=>{if(!procBusy){bulkCandidates=[];bulkChosen.clear();}});
+  $("bulk-select-all").addEventListener("click",()=>{if(!procBusy){bulkCandidates.forEach(r=>bulkChosen.add(r.id));renderBulk();}});
+  $("bulk-select-none").addEventListener("click",()=>{if(!procBusy){bulkChosen.clear();renderBulk();}});
+  $("bulk-lines").addEventListener("change",e=>{if(procBusy||e.target.dataset.bulkLine===undefined)return;const id=e.target.dataset.bulkLine;if(e.target.checked)bulkChosen.add(id);else bulkChosen.delete(id);renderBulk();});
+  $("bulk-status").addEventListener("change",renderBulk);
+  $("bulk-apply").addEventListener("click",()=>applyBulk().catch(e=>fail(e,"bulk-error")));
   $("close-issue").addEventListener("click",()=>{if(!saving)$("issue-dialog").close();});
   $("issue-dialog").addEventListener("cancel",e=>{if(saving)e.preventDefault();});
   $("issue-dialog").addEventListener("close",()=>{editing=null;itemSerial++;});
