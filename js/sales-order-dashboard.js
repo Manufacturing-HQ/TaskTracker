@@ -299,6 +299,7 @@
       const selectable=(can("sales_order_dashboard.update_status")||can("sales_order_dashboard.manage_lines"))&&row.reviewed;
       return '<input type="checkbox" data-row-select="'+esc(keyOf(row))+'" '+(selected.has(keyOf(row))?"checked":"")+' '+(selectable?"":"disabled")+'>';
     }
+    if(col.type==="doc") return `<strong class="order-doc-number">${esc(row.document_number||"—")}</strong>${window.TaskTrackerOrderLinks.render(row.document_number,row.sales_order_internal_id)}`;
     if(col.type==="date") return dateText(row[col.key]);
     if(col.type==="num"||col.type==="available"||col.type==="maxbuild"||col.type==="wip") return num(row[col.key],2);
     if(col.type==="money") return money(row[col.key]);
@@ -604,6 +605,7 @@
     const itemStatus=workflow?.item_status||live.calculated_status||"—";
 
     $("detail-title").textContent=(live.document_number||workflow?.document_number||"Sales Order")+" · "+(live.item_name||workflow?.item_name||"Item");
+    $("detail-order-links").innerHTML=window.TaskTrackerOrderLinks.render(live.document_number||workflow?.document_number||dashboardRow?.document_number,live.sales_order_internal_id||workflow?.sales_order_internal_id||dashboardRow?.sales_order_internal_id||detailKey?.id);
     $("detail-subtitle").textContent=[
       live.effective_sales_order_type||live.sales_order_type,
       live.customer_name,

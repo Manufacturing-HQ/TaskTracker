@@ -152,6 +152,11 @@
     const statuses=definitions.RETAIL_BACKORDER.statuses,tone=["Ordered","Covered in House","Solid Keys","Web Order"].includes(r.issue_status)?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
     return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
   }
+  function orderSystemLinks(r){return window.TaskTrackerOrderLinks.render(r.document_number,r.sales_order_internal_id);}
+  function orderDocumentCell(r,editable=false){
+    const label=esc(fmt(r.document_number));
+    return `<td>${editable?`<button type="button" class="link-button order-doc-number" data-open="${esc(r.id)}" title="Open issue details / history">${label}</button>`:`<strong class="order-doc-number">${label}</strong>`}${orderSystemLinks(r)}</td>`;
+  }
   function lineTable(list){
     const proc=type==="RETAIL_BACKORDER";
     let headers=[...(proc?["__select"]:[]),"Date","Ship Date","Document Number","Sales Order Type"];
@@ -162,7 +167,7 @@
     headers.push("Order Status","First Flagged","Last Flagged","Actions");
     return table(headers,list.map(r=>{
       let s=proc?`<td class="select-col">${closed(r)?"—":`<input type="checkbox" data-select-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${selected.has(r.id)?"checked":""} ${procBusy||writeStale?"disabled":""}>`}</td>`:"";
-      s+=cell(date(r.order_date))+cell(date(r.ship_date))+`<td><button type="button" class="link-button" data-open="${esc(r.id)}">${esc(r.document_number)}</button></td>`+cell(r.sales_order_type);
+      s+=cell(date(r.order_date))+cell(date(r.ship_date))+orderDocumentCell(r,true)+cell(r.sales_order_type);
       if(type!=="ADDRESS")s+=cell(r.item_name)+cell(num(r.quantity),"numeric");
       if(proc)s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${quickStatus(r)}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
       else if(type==="CS_OUT_OF_STOCK")s+=`<td>${pill(r.current_item_status)}</td>`+cell(r.substitute_item_name||"No substitute available")+commentCell(r.manufacturing_comments)+commentCell(r.customer_service_comments)+`<td>${pill(r.issue_status)}</td>`;
@@ -271,8 +276,7 @@
     const activities=ticketActivities(r),comments=activities.filter(e=>e.kind==="comment"),expanded=expandedTickets.has(id);
     const recent=new Set([...comments.slice(-3),...activities.filter(e=>e.kind==="item-status").slice(-2)]);
     const visible=[...(expanded?activities:activities.filter(e=>recent.has(e)))].reverse();
-    const href=/^\d+$/.test(String(r.sales_order_internal_id||""))?`https://4525056.app.netsuite.com/app/accounting/transactions/salesord.nl?id=${encodeURIComponent(r.sales_order_internal_id)}`:null;
-    const orderLink=href?`<a class="issue-order-link" href="${href}" target="_blank" rel="noopener noreferrer" title="Open in NetSuite">${esc(r.document_number)} ↗</a>`:`<strong>${esc(r.document_number)}</strong>`;
+    const orderLink=`<strong class="order-doc-number">${esc(fmt(r.document_number))}</strong>${orderSystemLinks(r)}`;
     const ownerValues=[["","Unassigned"],...assignees.filter(a=>a.issue_type===r.issue_type).map(a=>[a.code,a.label])];
     const statusValues=definitions[r.issue_type].statuses.map(s=>[s,s]);
     const last=activityTime(r);
@@ -379,7 +383,7 @@
     $("bulk-po").value="";$("bulk-comment").value="";message("","info","bulk-error");renderBulk();$("bulk-dialog").showModal();
   }
   function renderBulk(){
-    $("bulk-lines").innerHTML=bulkCandidates.length?table(["Select","Document Number","Item","Quantity","Max Unit Cost","Current Item Status","Procurement Status","Order Status"],bulkCandidates.map(r=>`<tr><td class="select-col"><input type="checkbox" data-bulk-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${bulkChosen.has(r.id)?"checked":""} ${procBusy?"disabled":""}></td>${cell(r.document_number)}${cell(r.item_name)}${cell(num(r.quantity),"numeric")}${cell(money(r.max_unit_cost),"numeric")}<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td><td>${pill(r.order_status)}</td></tr>`).join("")):empty("No open lines to update.");
+    $("bulk-lines").innerHTML=bulkCandidates.length?table(["Select","Document Number","Item","Quantity","Max Unit Cost","Current Item Status","Procurement Status","Order Status"],bulkCandidates.map(r=>`<tr><td class="select-col"><input type="checkbox" data-bulk-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${bulkChosen.has(r.id)?"checked":""} ${procBusy?"disabled":""}></td>${orderDocumentCell(r)}${cell(r.item_name)}${cell(num(r.quantity),"numeric")}${cell(money(r.max_unit_cost),"numeric")}<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td><td>${pill(r.order_status)}</td></tr>`).join("")):empty("No open lines to update.");
     const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)),stats=selectionStats(chosen);
     $("bulk-dialog-count").textContent=selectionText(chosen)+` selected out of ${num(bulkCandidates.length)} matching lines${chosen.length>500?" (maximum 500 per batch)":""}`;
     $("bulk-dialog-mixed").hidden=!stats.mixed;
@@ -445,6 +449,7 @@
     if(procBusy||writeStale){message("Finish the current update or refresh before opening an issue.","error");return;}
     editing=r;substituteId=r.substitute_item_id||null;substituteName=r.substitute_item_name||"";itemSerial++;
     $("issue-title").textContent=r.document_number+" · "+definitions[r.issue_type].title;
+    $("issue-order-links").innerHTML=orderSystemLinks(r);
     $("issue-subtitle").textContent=[r.item_name,r.order_status,closed(r)?"Archived · read-only":null].filter(Boolean).join(" · ");
     const fields=[["Order Date",date(r.order_date)],["Ship Date",date(r.ship_date)],["Sales Order Type",r.sales_order_type],["Item",r.item_name],["Quantity",num(r.quantity)],["Order Status",r.order_status],["Current Item Status",r.current_item_status],["First Flagged",time(r.first_flagged_at)],["Last Flagged",time(r.last_flagged_at)],["Flagged By",r.flagged_by],["Last Updated By",r.updated_by],["Last Updated",time(r.updated_at)]];
     if(r.issue_type==="RETAIL_BACKORDER")fields.push(["Amount",money(r.amount)],["Don't Order If Above",money(r.max_line_cost)],["Max Unit Cost",money(r.max_unit_cost)],["Total Back Orders",num(r.total_backorders)]);
@@ -498,7 +503,7 @@
   function renderOrderResults(){
     const whole=type==="ADDRESS"||$("add-scope").value==="order";
     const list=whole?addResults.filter((r,i,a)=>a.findIndex(x=>x.sales_order_internal_id===r.sales_order_internal_id)===i):addResults;
-    $("order-results").innerHTML=list.length?table(["Document Number","Date","Ship Date","Order Type",...(whole?[]:["Item","Quantity"]),"Order Status","Action"],list.map(r=>`<tr>${cell(r.document_number)}${cell(date(r.order_date))}${cell(date(r.ship_date))}${cell(r.sales_order_type)}${whole?"":cell(r.item_name)+cell(num(r.quantity),"numeric")}<td>${pill(r.order_status)}</td><td><button type="button" class="primary" data-add="${esc(addResults.indexOf(r))}">Add ${whole?"Order":"Line"}</button></td></tr>`).join("")):empty("No matching open orders.");
+    $("order-results").innerHTML=list.length?table(["Document Number","Date","Ship Date","Order Type",...(whole?[]:["Item","Quantity"]),"Order Status","Action"],list.map(r=>`<tr>${orderDocumentCell(r)}${cell(date(r.order_date))}${cell(date(r.ship_date))}${cell(r.sales_order_type)}${whole?"":cell(r.item_name)+cell(num(r.quantity),"numeric")}<td>${pill(r.order_status)}</td><td><button type="button" class="primary" data-add="${esc(addResults.indexOf(r))}">Add ${whole?"Order":"Line"}</button></td></tr>`).join("")):empty("No matching open orders.");
   }
   async function findOrders(){
     const q=$("order-query").value.trim(),serial=++addSerial;

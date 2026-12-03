@@ -101,6 +101,15 @@
 .issue-register .message{font-size:11px;margin:6px 0 0;padding:5px 6px;overflow-wrap:anywhere}
 .issue-register .issue-readonly{color:#475569;font-size:11px}
 @media(max-width:550px){.ticket-mode #dashboard{padding:8px}.ticket-mode .tile{min-height:56px}.ticket-mode #dashboard .toolbar .field{min-width:0;width:100%}.ticket-tabs .secondary{font-size:11px}}
+
+/* Clearly labeled destinations; the order number retains its existing detail behavior. */
+.order-doc-number{display:block;font-weight:800;line-height:1.25;white-space:nowrap}
+.order-system-links{display:flex;align-items:center;flex-wrap:wrap;gap:3px 9px;margin-top:4px;line-height:1.25;font-size:10px;font-weight:650}
+.order-system-link{color:#1d4ed8;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.order-system-link:hover{color:#1e3a8a}
+.order-system-link.unavailable{color:#64748b;text-decoration:none;font-weight:400}
+.order-system-link span{font-size:9px;text-decoration:none;display:inline-block}
+.issue-register .col-order{width:142px}
 </style></head><body>
 <div id="access" class="card access"><h1>Order Resolution Center</h1><p id="access-message" class="muted">Verifying Administrator access...</p><a class="secondary" href="index.html">Home / Sign In</a></div>
 <div id="app" class="app" hidden>
@@ -124,7 +133,7 @@
 <div id="table" class="table-wrap"></div><div id="ticket-list" class="ticket-list" hidden></div>
 <div class="pager"><div id="row-count" class="muted"></div><div class="row"><button id="prev" class="secondary" type="button">Previous</button><button id="next" class="secondary" type="button">Next</button></div></div>
 </section></main></div>
-<dialog id="issue-dialog" class="modal"><div class="row modal-head"><div><h2 id="issue-title">Issue details</h2><div id="issue-subtitle" class="muted"></div></div><button class="secondary" type="button" id="close-issue">Close</button></div>
+<dialog id="issue-dialog" class="modal"><div class="row modal-head"><div><h2 id="issue-title">Issue details</h2><div id="issue-subtitle" class="muted"></div><div id="issue-order-links"></div></div><button class="secondary" type="button" id="close-issue">Close</button></div>
 <div id="issue-details" class="detail-grid"></div><div id="issue-error" class="message" data-kind="error" role="alert" hidden></div><div id="edit-fields" class="form-grid"></div>
 <div id="comment-wrap" class="field" style="margin-top:14px"><label for="new-comment">Add comment to the permanent history (optional)</label><textarea id="new-comment" placeholder="Document an update or requested action..."></textarea></div>
 <div class="modal-actions"><button class="primary" id="save-issue" type="button">Save Update</button></div>
@@ -136,7 +145,8 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
 <script src="js/task-tracker-navigation.js?v=order-resolution-20261202-1"></script>
-<script src="js/order-resolution-center.js?v=issue-status-history-20261203-8"></script>
+<script src="js/order-system-links.js?v=order-links-20261203-1"></script>
+<script src="js/order-resolution-center.js?v=order-links-20261203-1"></script>
 <script src="js/employee-signout.js?v=trusted-device-20260925-1"></script>
 <script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
 </body></html>
