@@ -207,16 +207,21 @@
       const c=e.changes||{},actor=e.actor_name||null,department=e.actor_department||null,at=e.occurred_at||null;
       const base={author:actor,department,at};
       const add=(kind,body,source="")=>{if(String(body||"").trim())result.push({...base,kind,body:String(body),source});};
+      if(e.event_type==="SALES_ORDER_ITEM_STATUS"){
+        const prefix=c.show_item?(c.item_name||("Line "+(c.line_unique_key||"")))+": ":"";
+        if(c.new_status&&c.previous_status!==c.new_status)add("item-status",prefix+"Item status: "+(c.previous_status?c.previous_status+" → ":"")+c.new_status);
+        continue;
+      }
       if(e.comment_text)add("comment",e.comment_text,e.event_type==="SALES_ORDER_FLAG_COMMENT"?"Original Sales Order flag":e.event_type==="LEGACY_COMMENT"?(c.legacy_field||"Previous comment field"):"");
       for(const [key,label] of [["manufacturing_comments","Manufacturing"],["customer_service_comments","Customer Service"]]){
         if(Object.prototype.hasOwnProperty.call(c,key)&&c[key]!==c["previous_"+key]&&String(c[key]||"").trim()&&c[key]!==e.comment_text)add("comment",c[key],label+" (previous comment field)");
       }
       const changes=[];
       const label=v=>assignees.find(a=>a.issue_type===r.issue_type&&a.code===v)?.label||(v||"Unassigned");
-      if(e.event_type==="CREATED")changes.push("Ticket created");
+      if(e.event_type==="CREATED")changes.push("Issue created");
       if(e.event_type==="REFLAGGED")changes.push("Order flagged again");
       if(e.event_type==="NETSUITE_ORDER_STATUS"&&c.order_status)changes.push("NetSuite order status: "+c.order_status);
-      if(Object.prototype.hasOwnProperty.call(c,"previous_status")&&c.previous_status!==c.new_status)changes.push("Status: "+fmt(c.previous_status)+" → "+fmt(c.new_status));
+      if(Object.prototype.hasOwnProperty.call(c,"previous_status")&&c.previous_status!==c.new_status)changes.push("Issue status: "+fmt(c.previous_status)+" → "+fmt(c.new_status));
       if(Object.prototype.hasOwnProperty.call(c,"previous_assignee")&&c.previous_assignee!==c.new_assignee)changes.push("Assigned: "+label(c.previous_assignee)+" → "+label(c.new_assignee));
       if(Object.prototype.hasOwnProperty.call(c,"previous_substitute")&&c.previous_substitute!==c.new_substitute)changes.push(c.new_substitute?(c.new_substitute===r.substitute_item_id&&r.substitute_item_name?"Substitute selected: "+r.substitute_item_name:"Substitute changed"):"Substitute cleared");
       if(changes.length)add("system",changes.join(" · "));
@@ -231,7 +236,7 @@
     const start=Date.parse(r.first_flagged_at);if(!Number.isFinite(start))return null;
     let end=Date.now();
     if(closed(r))end=Date.parse(r.closed_at)||end;
-    else if(resolvedTicket(r)){const e=[...(r.ticket_events||[])].reverse().find(e=>e.changes?.new_status===r.issue_status&&e.changes?.previous_status!==e.changes?.new_status);end=Date.parse(e?.occurred_at||r.updated_at)||end;}
+    else if(resolvedTicket(r)){const e=[...(r.ticket_events||[])].reverse().find(e=>e.event_type==="UPDATED"&&e.changes?.new_status===r.issue_status&&e.changes?.previous_status!==e.changes?.new_status);end=Date.parse(e?.occurred_at||r.updated_at)||end;}
     return Math.max(0,Math.floor((end-start)/86400000));
   }
   function ticketSort(list){
@@ -255,16 +260,17 @@
     return new Intl.DateTimeFormat("en-US",{timeZone:"America/New_York",month:"short",day:"numeric",year:"2-digit",hour:"numeric",minute:"2-digit"}).format(d);
   }
   function activityMarkup(e){
-    const author=e.author||(e.kind==="system"?"System":"Author not recorded"),stamp=commentStamp(e.at);
+    const author=e.author||(e.kind==="comment"?"Author not recorded":"System"),stamp=commentStamp(e.at);
     const timestamp=e.at?`<time datetime="${esc(e.at)}" title="${esc(time(e.at))} Eastern">${esc(stamp)}</time>`:`<span class="comment-stamp">${esc(stamp)}</span>`;
-    if(e.kind==="system")return `<div class="ticket-system"><strong>${esc(e.body)}</strong><span class="comment-stamp">${esc(author)} · ${esc(stamp)}</span></div>`;
+    if(e.kind!=="comment")return `<div class="ticket-system ${e.kind==="item-status"?"ticket-item-status":""}"><div class="comment-stamp">${timestamp}${e.author?" · "+esc(e.author):""}</div><div class="ticket-status-text">${esc(e.body)}</div></div>`;
     const context=[e.department,e.source].filter(Boolean).join(" · ");
     return `<div class="ticket-comment"><div class="ticket-comment-meta"><strong>${esc(author)}</strong>${timestamp}</div>${context?`<div class="ticket-comment-context">${esc(context)}</div>`:""}<div class="ticket-comment-text">${esc(e.body)}</div></div>`;
   }
   function issueRow(r){
     const id=r.id,d=ticketDraft(id),archived=closed(r),disabled=archived||ticketBusy||writeStale;
     const activities=ticketActivities(r),comments=activities.filter(e=>e.kind==="comment"),expanded=expandedTickets.has(id);
-    const visible=[...(expanded?activities:comments.slice(-3))].reverse();
+    const recent=new Set([...comments.slice(-3),...activities.filter(e=>e.kind==="item-status").slice(-2)]);
+    const visible=[...(expanded?activities:activities.filter(e=>recent.has(e)))].reverse();
     const href=/^\d+$/.test(String(r.sales_order_internal_id||""))?`https://4525056.app.netsuite.com/app/accounting/transactions/salesord.nl?id=${encodeURIComponent(r.sales_order_internal_id)}`:null;
     const orderLink=href?`<a class="issue-order-link" href="${href}" target="_blank" rel="noopener noreferrer" title="Open in NetSuite">${esc(r.document_number)} ↗</a>`:`<strong>${esc(r.document_number)}</strong>`;
     const ownerValues=[["","Unassigned"],...assignees.filter(a=>a.issue_type===r.issue_type).map(a=>[a.code,a.label])];
@@ -275,19 +281,19 @@
       sub=`<div class="ticket-substitute"><span class="issue-subline">Substitute</span><strong>${esc(r.substitute_item_name||"No substitute available")}</strong>${archived?"":`<div class="field" style="margin-top:4px"><div class="inline-search"><input id="ticket-search-${esc(id)}" aria-label="Find substitute for ${esc(r.document_number)}" type="search" data-ticket-query="${esc(id)}" value="${esc(d.query)}" placeholder="Find item" ${disabled?"disabled":""}><button type="button" class="secondary" data-ticket-find="${esc(id)}" ${disabled||d.searching?"disabled":""}>${d.searching?"…":"Find"}</button></div>${d.results.length?`<select aria-label="Select substitute for ${esc(r.document_number)}" data-ticket-field="substitute_item_id" data-ticket-id="${esc(id)}" ${disabled?"disabled":""}><option value="">Select item...</option>${d.results.map(i=>`<option value="${esc(i.id)}">${esc(i.item_name+(i.is_active?"":" (inactive)"))}</option>`).join("")}</select>`:d.searched&&!d.searching?'<span class="muted">No matching items.</span>':""}${r.substitute_item_id?`<button type="button" class="link-button" data-ticket-clear-sub="${esc(id)}" ${disabled?"disabled":""}>Clear substitute</button>`:""}</div>`}</div>`;
     }
     const item=r.issue_type!=="ADDRESS"?`<td><strong>${esc(r.item_name||"Entire order")}</strong>${r.quantity==null?"":`<span class="issue-subline">Qty: ${esc(num(r.quantity))}</span>`}${r.current_item_status?`<span class="issue-subline">${esc(r.current_item_status)}</span>`:""}${sub}</td>`:"";
-    return `<tr class="issue-row" id="ticket-${esc(id)}" data-issue-type="${esc(r.issue_type)}" data-archived="${archived}">
+    return `<tr class="issue-row" id="ticket-${esc(id)}" data-issue-type="${esc(r.issue_type)}" data-assignee="${esc(r.assigned_to||"")}" data-archived="${archived}">
       <td>${orderLink}<span class="issue-subline">${esc(fmt(r.sales_order_type))}</span>${pill(r.order_status)}${archived?'<span class="issue-subline">Closed · read-only</span>':""}</td>
       <td><strong>${esc(date(r.ship_date))}</strong><span class="issue-subline">Ordered: ${esc(date(r.order_date))}</span><span class="issue-subline">Age: ${esc(num(daysOutstanding(r)))} days</span>${last?`<div class="issue-last-activity">Last activity:<br>${esc(commentStamp(new Date(last).toISOString()))}</div>`:""}</td>
       ${item}
       <td>${ticketSelect(id,"assigned_to",ownerValues,r.assigned_to,disabled,"Assigned to "+r.document_number)}</td>
       <td>${ticketSelect(id,"issue_status",statusValues,r.issue_status,disabled,"Issue status for "+r.document_number)}${resolvedTicket(r)?'<span class="issue-subline">Resolved</span>':""}</td>
-      <td class="issue-comments-cell"><div class="ticket-activity" tabindex="0" role="region" aria-label="Comments for ${esc(r.document_number)}, newest first" data-expanded="${expanded}">${visible.length?visible.map(activityMarkup).join(""):empty("No comments yet.")}</div><div class="issue-history-footer"><span class="issue-comment-count">${num(comments.length)} ${comments.length===1?"comment":"comments"}${comments.length>3&&!expanded?" · latest 3":""}</span>${activities.length?`<button type="button" class="link-button issue-history-link" data-ticket-expand="${esc(id)}" aria-expanded="${expanded}">${expanded?"Show recent comments":"View history"}</button>`:""}</div></td>
+      <td class="issue-comments-cell"><div class="ticket-activity" tabindex="0" role="region" aria-label="Comments and status history for ${esc(r.document_number)}, newest first" data-expanded="${expanded}">${visible.length?visible.map(activityMarkup).join(""):empty("No comments or status updates yet.")}</div><div class="issue-history-footer"><span class="issue-comment-count">${num(comments.length)} ${comments.length===1?"comment":"comments"}${comments.length>3&&!expanded?" · latest 3":""}</span>${activities.length?`<button type="button" class="link-button issue-history-link" data-ticket-expand="${esc(id)}" aria-expanded="${expanded}">${expanded?"Show recent comments":"View history"}</button>`:""}</div></td>
       <td>${archived?'<span class="issue-readonly">Order closed. History retained.</span>':`<div class="field"><textarea id="ticket-comment-${esc(id)}" aria-label="Comment for ${esc(r.document_number)}" data-ticket-comment="${esc(id)}" maxlength="10000" rows="2" placeholder="Add a comment..." ${disabled?"disabled":""}>${esc(d.comment)}</textarea></div><button class="primary issue-post" type="button" data-ticket-post="${esc(id)}" ${disabled||!d.comment.trim()?"disabled":""}>Post Comment</button>`}${d.error?`<div class="message" data-kind="error" role="alert">${esc(d.error)}</div>`:""}</td></tr>`;
   }
   function issueRegister(list){
     const withItem=type!=="ADDRESS";
     const cols=["order","dates",...(withItem?["item"]:[]),"owner","status","comments","compose"];
-    const heads=["Order / NetSuite Status","Ship Date / Age",...(withItem?[type==="CS_OUT_OF_STOCK"?"Item / Substitute":"Item / Qty"]:[]),"Assigned To","Issue Status","Recent Comments","Add Comment"];
+    const heads=["Order / NetSuite Status","Ship Date / Age",...(withItem?[type==="CS_OUT_OF_STOCK"?"Item / Substitute":"Item / Qty"]:[]),"Assigned To","Issue Status","Recent Comments / Status","Add Comment"];
     return `<table class="issue-register ${withItem?"has-item":""}" aria-label="${esc(definitions[type].title)} issues"><colgroup>${cols.map(c=>`<col class="col-${c}">`).join("")}</colgroup><thead><tr>${heads.map(h=>`<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.map(issueRow).join("")}</tbody></table>`;
   }
   function renderTickets(){
@@ -300,7 +306,7 @@
     $("ticket-assignee-filter").innerHTML=option("","All Assignees")+option("__unassigned","Unassigned")+assignees.filter(a=>a.issue_type===type).map(a=>option(a.code,a.label)).join("");
     $("ticket-assignee-filter").value=oldOwner;
     const list=ticketSort(filterRows()),size=15,pages=Math.max(1,Math.ceil(list.length/size));page=Math.min(page,pages);
-    $("view-note").textContent="Assignment and status save immediately. Latest comments appear first; View history shows all comments and changes. Resolved issues leave the open list. Cancel does not cancel the NetSuite order.";
+    $("view-note").textContent="Assignment and status save immediately. Latest comments and item status changes appear first; View history shows all activity. Resolved issues leave the open list. Cancel does not cancel the NetSuite order.";
     $("ticket-list").innerHTML=list.length?issueRegister(list.slice((page-1)*size,page*size)):empty("No issues match the selected filters.");
     $("row-count").textContent=`${num(list.length)} issues · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;
   }
