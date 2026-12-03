@@ -97,7 +97,7 @@
       pages: ["shipping-team.html","sales-order-dashboard.html","pps-operations.html","order-resolution-center.html"],
       children: [
         ["Sales Order Dashboard","sales-order-dashboard.html",{permission:"sales_order_dashboard.view"}],
-        ["Order Resolution Center","order-resolution-center.html",{adminOnly:true}],
+        ["Order Resolution Center","order-resolution-center.html",{permission:"order_resolution_center.view"}],
         ["Pick Batches","pps-operations.html#pick",{permission:"pps.pick_batch.create"}],
         ["PPS QA Queue","pps-operations.html#qa",{permission:"pps.qa.process"}],
         ["Cosmetic Rejections","pps-operations.html#cosmetic",{permission:"pps.cosmetic.manage"}],

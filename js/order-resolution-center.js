@@ -82,7 +82,7 @@
     $("overview").hidden=!!type;$("dashboard").hidden=!type;$("app").classList.toggle("ticket-mode",isTicket());
     if(!type)return;
     const def=definitions[type];$("dashboard-title").textContent=def.title;$("dashboard-description").textContent=def.description;
-    $("add-issue").hidden=!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";$("proc-filter-wrap").hidden=type!=="RETAIL_BACKORDER";$("ticket-toolbar").hidden=!isTicket();$("ticket-assignee-wrap").hidden=!isTicket();$("ticket-sort-wrap").hidden=!isTicket();
+    $("add-issue").hidden=!canManageIssues()||!["ADDRESS","KEY_CUT"].includes(type);$("proc-views").hidden=type!=="RETAIL_BACKORDER";$("proc-filter-wrap").hidden=type!=="RETAIL_BACKORDER";$("ticket-toolbar").hidden=!isTicket();$("ticket-assignee-wrap").hidden=!isTicket();$("ticket-sort-wrap").hidden=!isTicket();
     if(reset)$("issue-status").innerHTML=option("","All Issue Statuses")+def.statuses.map(s=>option(s)).join("");
     render();
   }
@@ -93,9 +93,11 @@
     try{
       const payload=await rpc("get_order_resolution_center",{p_include_history:includeHistory});
       if(serial!==loadSerial)return false;
-      if(payload?.viewer?.role!=="Administrator")throw Error("Administrator access is required.");
+      if(payload?.viewer?.can_view!==true)throw Error("Order Resolution Center view access is required.");
       rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];viewer=payload.viewer;hasHistory=includeHistory;writeStale=false;
-      $("user-name").textContent=payload.viewer.employee_name||"Administrator";
+      $("user-name").textContent=payload.viewer.employee_name||"Employee";
+      $("user-role").textContent=payload.viewer.role||"Employee";
+      $("access-mode").textContent=(canManageProcurement()&&canManageIssues()?"Full access":canManageProcurement()?"Retail Back Orders editing · Other issues read-only":canManageIssues()?"Issue editing · Retail Back Orders read-only":"Read-only access")+" · External email notifications are disabled.";
       $("access").hidden=true;$("app").hidden=false;
       Object.keys(definitions).forEach(k=>{$("count-"+k).textContent=num(rows.filter(r=>r.issue_type===k&&!closed(r)&&(k==="RETAIL_BACKORDER"||!resolvedTicket(r))).length);});
       render();return true;
@@ -146,9 +148,12 @@
       return {...g,orderCount:g.orders.size,avgLine:g.pricedLines?g.amount/g.pricedLines:null,avgUnit:g.pricedQty?g.pricedAmount/g.pricedQty:null,varianceRatio:ratio,variance:ratio!=null&&ratio>=.10,pendingQty:g.statusQty["Pending Procurement Review"]||0,orderedQty:g.statusQty.Ordered||0,cancelQty:cancelStatuses.reduce((n,s)=>n+(g.statusQty[s]||0),0),statusLabel:keys.length===1?keys[0]:"Mixed",statusDetail:keys.map(s=>s+": "+num(g.statusQty[s])+" qty / "+g.statusLines[s]+" lines").join("\n")};
     }).sort((a,b)=>b.totalBackorders-a.totalBackorders||a.name.localeCompare(b.name));
   }
-  function eligible(r){return r.issue_type==="RETAIL_BACKORDER"&&!closed(r);}
+  function canManageProcurement(){return viewer?.can_manage_procurement===true;}
+  function canManageIssues(){return viewer?.can_manage_issues===true;}
+  function canEdit(r){return !!r&&!closed(r)&&(r.issue_type==="RETAIL_BACKORDER"?canManageProcurement():canManageIssues());}
+  function eligible(r){return r.issue_type==="RETAIL_BACKORDER"&&canEdit(r);}
   function quickStatus(r){
-    if(closed(r))return pill(r.issue_status);
+    if(!canEdit(r))return pill(r.issue_status);
     const statuses=definitions.RETAIL_BACKORDER.statuses,tone=["Ordered","Covered in House","Solid Keys","Web Order"].includes(r.issue_status)?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
     return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
   }
@@ -159,32 +164,33 @@
   }
   function lineTable(list){
     const proc=type==="RETAIL_BACKORDER";
-    let headers=[...(proc?["__select"]:[]),"Date","Ship Date","Document Number","Sales Order Type"];
+    let headers=[...(proc&&canManageProcurement()?["__select"]:[]),"Date","Ship Date","Document Number","Sales Order Type"];
     if(type!=="ADDRESS")headers.push("Item","Quantity");
     if(proc)headers.push("Amount","Don't Order If Above","Max Unit Cost","Total Back Orders","Current Item Status","Procurement Status","Procurement Comments","PO Number","Expected Receipt");
     else if(type==="CS_OUT_OF_STOCK")headers.push("Current Item Status","Substitute Item","Manufacturing Comments","Customer Service Comments","Issue Status");
     else headers.push("Assigned To","Issue Status");
     headers.push("Order Status","First Flagged","Last Flagged","Actions");
     return table(headers,list.map(r=>{
-      let s=proc?`<td class="select-col">${closed(r)?"—":`<input type="checkbox" data-select-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${selected.has(r.id)?"checked":""} ${procBusy||writeStale?"disabled":""}>`}</td>`:"";
+      let s=proc&&canManageProcurement()?`<td class="select-col">${closed(r)?"—":`<input type="checkbox" data-select-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${selected.has(r.id)?"checked":""} ${procBusy||writeStale?"disabled":""}>`}</td>`:"";
       s+=cell(date(r.order_date))+cell(date(r.ship_date))+orderDocumentCell(r,true)+cell(r.sales_order_type);
       if(type!=="ADDRESS")s+=cell(r.item_name)+cell(num(r.quantity),"numeric");
       if(proc)s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${quickStatus(r)}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
       else if(type==="CS_OUT_OF_STOCK")s+=`<td>${pill(r.current_item_status)}</td>`+cell(r.substitute_item_name||"No substitute available")+commentCell(r.manufacturing_comments)+commentCell(r.customer_service_comments)+`<td>${pill(r.issue_status)}</td>`;
       else s+=cell(r.assigned_label||"Unassigned")+`<td>${pill(r.issue_status)}</td>`;
-      return `<tr>${s}<td>${pill(r.order_status)}</td>${cell(date(r.first_flagged_at))}${cell(date(r.last_flagged_at))}<td><button type="button" class="secondary" data-open="${esc(r.id)}">${closed(r)?"History":"Edit / History"}</button></td></tr>`;
+      return `<tr>${s}<td>${pill(r.order_status)}</td>${cell(date(r.first_flagged_at))}${cell(date(r.last_flagged_at))}<td><button type="button" class="secondary" data-open="${esc(r.id)}">${canEdit(r)?"Edit / History":"History"}</button></td></tr>`;
     }).join(""),true);
   }
   function summaryTable(list){
-    return table(["__select","Item","Orders","Order Lines","Flagged Qty","Total Back Orders","Pending Qty","Ordered Qty","Cancel Qty","Procurement Status","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance","Actions"],list.map(g=>{
+    return table([...(canManageProcurement()?["__select"]:[]),"Item","Orders","Order Lines","Flagged Qty","Total Back Orders","Pending Qty","Ordered Qty","Cancel Qty","Procurement Status","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance",...(canManageProcurement()?["Actions"]:[])],list.map(g=>{
       const range=g.min==null?"—":g.min===g.max?money(g.min):money(g.min)+" – "+money(g.max),canUpdate=g.records.some(eligible)&&!procBusy&&!writeStale;
-      return `<tr><td class="select-col">${g.records.some(eligible)?`<input type="checkbox" data-select-group="${esc(g.key)}" aria-label="Select matching open order lines for ${esc(g.name)}" title="Select matching open order lines for ${esc(g.name)}" ${g.records.filter(eligible).every(r=>selected.has(r.id))?"checked":""} ${procBusy||writeStale?"disabled":""}>`:"—"}</td><td><button class="link-button" type="button" data-group="${esc(g.key)}">${esc(g.name)}</button></td>${cell(num(g.orderCount),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(num(g.pendingQty),"numeric")}${cell(num(g.orderedQty),"numeric")}${cell(num(g.cancelQty),"numeric")}<td title="${esc(g.statusDetail)}">${pill(g.statusLabel)}</td>${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}<td><button class="primary" type="button" data-group-update="${esc(g.key)}" ${canUpdate?"":"disabled"}>Update Status</button></td></tr>`;
+      return `<tr>${canManageProcurement()?`<td class="select-col">${g.records.some(eligible)?`<input type="checkbox" data-select-group="${esc(g.key)}" aria-label="Select matching open order lines for ${esc(g.name)}" title="Select matching open order lines for ${esc(g.name)}" ${g.records.filter(eligible).every(r=>selected.has(r.id))?"checked":""} ${procBusy||writeStale?"disabled":""}>`:"—"}</td>`:""}<td><button class="link-button" type="button" data-group="${esc(g.key)}">${esc(g.name)}</button></td>${cell(num(g.orderCount),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(num(g.pendingQty),"numeric")}${cell(num(g.orderedQty),"numeric")}${cell(num(g.cancelQty),"numeric")}<td title="${esc(g.statusDetail)}">${pill(g.statusLabel)}</td>${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}${canManageProcurement()?`<td><button class="primary" type="button" data-group-update="${esc(g.key)}" ${canUpdate?"":"disabled"}>Update Status</button></td>`:""}</tr>`;
     }).join(""),true);
   }
   function render(){
     if(!type)return;
     $("table").hidden=isTicket();$("ticket-list").hidden=!isTicket();
     if(isTicket()){renderTickets();return;}
+    $("add-issue").hidden=true;
     const list=filterRows(),summary=type==="RETAIL_BACKORDER"&&view==="summary";
     const allowed=new Set(list.filter(eligible).map(r=>r.id));for(const id of selected)if(!allowed.has(id))selected.delete(id);
     const display=sortedRows(summary?summarize(list):list),pages=Math.max(1,Math.ceil(display.length/pageSize));page=Math.min(page,pages);
@@ -192,6 +198,7 @@
     $("line-view").classList.toggle("active",!summary);$("item-view").classList.toggle("active",summary);
     $("group-filter").hidden=!groupFilter;$("group-label").textContent=groupFilter?"Item filter: "+groupFilter:"";
     $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
+    if(!canManageProcurement())$("view-note").textContent="Read-only access. Filter and sort orders, review issue history, and open NetSuite or Internal links. Procurement updates require editing permission.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
     $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;updateSelectionBar(list,slice);
   }
@@ -272,7 +279,7 @@
     return `<div class="ticket-comment"><div class="ticket-comment-meta"><strong>${esc(author)}</strong>${timestamp}</div>${context?`<div class="ticket-comment-context">${esc(context)}</div>`:""}<div class="ticket-comment-text">${esc(e.body)}</div></div>`;
   }
   function issueRow(r){
-    const id=r.id,d=ticketDraft(id),archived=closed(r),disabled=archived||ticketBusy||writeStale;
+    const id=r.id,d=ticketDraft(id),archived=closed(r),editable=canEdit(r),disabled=!editable||ticketBusy||writeStale;
     const activities=ticketActivities(r),comments=activities.filter(e=>e.kind==="comment"),expanded=expandedTickets.has(id);
     const recent=new Set([...comments.slice(-3),...activities.filter(e=>e.kind==="item-status").slice(-2)]);
     const visible=[...(expanded?activities:activities.filter(e=>recent.has(e)))].reverse();
@@ -282,17 +289,17 @@
     const last=activityTime(r);
     let sub="";
     if(r.issue_type==="CS_OUT_OF_STOCK"){
-      sub=`<div class="ticket-substitute"><span class="issue-subline">Substitute</span><strong>${esc(r.substitute_item_name||"No substitute available")}</strong>${archived?"":`<div class="field" style="margin-top:4px"><div class="inline-search"><input id="ticket-search-${esc(id)}" aria-label="Find substitute for ${esc(r.document_number)}" type="search" data-ticket-query="${esc(id)}" value="${esc(d.query)}" placeholder="Find item" ${disabled?"disabled":""}><button type="button" class="secondary" data-ticket-find="${esc(id)}" ${disabled||d.searching?"disabled":""}>${d.searching?"…":"Find"}</button></div>${d.results.length?`<select aria-label="Select substitute for ${esc(r.document_number)}" data-ticket-field="substitute_item_id" data-ticket-id="${esc(id)}" ${disabled?"disabled":""}><option value="">Select item...</option>${d.results.map(i=>`<option value="${esc(i.id)}">${esc(i.item_name+(i.is_active?"":" (inactive)"))}</option>`).join("")}</select>`:d.searched&&!d.searching?'<span class="muted">No matching items.</span>':""}${r.substitute_item_id?`<button type="button" class="link-button" data-ticket-clear-sub="${esc(id)}" ${disabled?"disabled":""}>Clear substitute</button>`:""}</div>`}</div>`;
+      sub=`<div class="ticket-substitute"><span class="issue-subline">Substitute</span><strong>${esc(r.substitute_item_name||"No substitute available")}</strong>${!editable?"":`<div class="field" style="margin-top:4px"><div class="inline-search"><input id="ticket-search-${esc(id)}" aria-label="Find substitute for ${esc(r.document_number)}" type="search" data-ticket-query="${esc(id)}" value="${esc(d.query)}" placeholder="Find item" ${disabled?"disabled":""}><button type="button" class="secondary" data-ticket-find="${esc(id)}" ${disabled||d.searching?"disabled":""}>${d.searching?"…":"Find"}</button></div>${d.results.length?`<select aria-label="Select substitute for ${esc(r.document_number)}" data-ticket-field="substitute_item_id" data-ticket-id="${esc(id)}" ${disabled?"disabled":""}><option value="">Select item...</option>${d.results.map(i=>`<option value="${esc(i.id)}">${esc(i.item_name+(i.is_active?"":" (inactive)"))}</option>`).join("")}</select>`:d.searched&&!d.searching?'<span class="muted">No matching items.</span>':""}${r.substitute_item_id?`<button type="button" class="link-button" data-ticket-clear-sub="${esc(id)}" ${disabled?"disabled":""}>Clear substitute</button>`:""}</div>`}</div>`;
     }
     const item=r.issue_type!=="ADDRESS"?`<td><strong>${esc(r.item_name||"Entire order")}</strong>${r.quantity==null?"":`<span class="issue-subline">Qty: ${esc(num(r.quantity))}</span>`}${r.current_item_status?`<span class="issue-subline">${esc(r.current_item_status)}</span>`:""}${sub}</td>`:"";
     return `<tr class="issue-row" id="ticket-${esc(id)}" data-issue-type="${esc(r.issue_type)}" data-assignee="${esc(r.assigned_to||"")}" data-archived="${archived}">
       <td>${orderLink}<span class="issue-subline">${esc(fmt(r.sales_order_type))}</span>${pill(r.order_status)}${archived?'<span class="issue-subline">Closed · read-only</span>':""}</td>
       <td><strong>${esc(date(r.ship_date))}</strong><span class="issue-subline">Ordered: ${esc(date(r.order_date))}</span><span class="issue-subline">Age: ${esc(num(daysOutstanding(r)))} days</span>${last?`<div class="issue-last-activity">Last activity:<br>${esc(commentStamp(new Date(last).toISOString()))}</div>`:""}</td>
       ${item}
-      <td>${ticketSelect(id,"assigned_to",ownerValues,r.assigned_to,disabled,"Assigned to "+r.document_number)}</td>
-      <td>${ticketSelect(id,"issue_status",statusValues,r.issue_status,disabled,"Issue status for "+r.document_number)}${resolvedTicket(r)?'<span class="issue-subline">Resolved</span>':""}</td>
+      <td>${editable?ticketSelect(id,"assigned_to",ownerValues,r.assigned_to,disabled,"Assigned to "+r.document_number):esc(r.assigned_label||"Unassigned")}</td>
+      <td>${editable?ticketSelect(id,"issue_status",statusValues,r.issue_status,disabled,"Issue status for "+r.document_number):pill(r.issue_status)}${resolvedTicket(r)?'<span class="issue-subline">Resolved</span>':""}</td>
       <td class="issue-comments-cell"><div class="ticket-activity" tabindex="0" role="region" aria-label="Comments and status history for ${esc(r.document_number)}, newest first" data-expanded="${expanded}">${visible.length?visible.map(activityMarkup).join(""):empty("No comments or status updates yet.")}</div><div class="issue-history-footer"><span class="issue-comment-count">${num(comments.length)} ${comments.length===1?"comment":"comments"}${comments.length>3&&!expanded?" · latest 3":""}</span>${activities.length?`<button type="button" class="link-button issue-history-link" data-ticket-expand="${esc(id)}" aria-expanded="${expanded}">${expanded?"Show recent comments":"View history"}</button>`:""}</div></td>
-      <td>${archived?'<span class="issue-readonly">Order closed. History retained.</span>':`<div class="field"><textarea id="ticket-comment-${esc(id)}" aria-label="Comment for ${esc(r.document_number)}" data-ticket-comment="${esc(id)}" maxlength="10000" rows="2" placeholder="Add a comment..." ${disabled?"disabled":""}>${esc(d.comment)}</textarea></div><button class="primary issue-post" type="button" data-ticket-post="${esc(id)}" ${disabled||!d.comment.trim()?"disabled":""}>Post Comment</button>`}${d.error?`<div class="message" data-kind="error" role="alert">${esc(d.error)}</div>`:""}</td></tr>`;
+      <td>${!editable?`<span class="issue-readonly">${archived?"Order closed. History retained.":"Read-only access."}</span>`:`<div class="field"><textarea id="ticket-comment-${esc(id)}" aria-label="Comment for ${esc(r.document_number)}" data-ticket-comment="${esc(id)}" maxlength="10000" rows="2" placeholder="Add a comment..." ${disabled?"disabled":""}>${esc(d.comment)}</textarea></div><button class="primary issue-post" type="button" data-ticket-post="${esc(id)}" ${disabled||!d.comment.trim()?"disabled":""}>Post Comment</button>`}${d.error?`<div class="message" data-kind="error" role="alert">${esc(d.error)}</div>`:""}</td></tr>`;
   }
   function issueRegister(list){
     const withItem=type!=="ADDRESS";
@@ -301,7 +308,7 @@
     return `<table class="issue-register ${withItem?"has-item":""}" aria-label="${esc(definitions[type].title)} issues"><colgroup>${cols.map(c=>`<col class="col-${c}">`).join("")}</colgroup><thead><tr>${heads.map(h=>`<th scope="col">${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.map(issueRow).join("")}</tbody></table>`;
   }
   function renderTickets(){
-    $("bulk-bar").hidden=true;$("group-filter").hidden=true;
+    $("bulk-bar").hidden=true;$("group-filter").hidden=true;$("add-issue").hidden=!canManageIssues()||!["ADDRESS","KEY_CUT"].includes(type);
     const all=rows.filter(r=>r.issue_type===type),open=all.filter(openTicket);
     $("ticket-open-count").textContent=`(${num(open.length)})`;$("ticket-my-count").textContent=`(${num(open.filter(mineTicket).length)})`;
     $("ticket-resolved-count").textContent=hasHistory?`(${num(all.filter(resolvedTicket).length)})`:"";$("ticket-all-count").textContent=hasHistory?`(${num(all.length)})`:"";
@@ -310,13 +317,13 @@
     $("ticket-assignee-filter").innerHTML=option("","All Assignees")+option("__unassigned","Unassigned")+assignees.filter(a=>a.issue_type===type).map(a=>option(a.code,a.label)).join("");
     $("ticket-assignee-filter").value=oldOwner;
     const list=ticketSort(filterRows()),size=15,pages=Math.max(1,Math.ceil(list.length/size));page=Math.min(page,pages);
-    $("view-note").textContent="Assignment and status save immediately. Latest comments and item status changes appear first; View history shows all activity. Resolved issues leave the open list. Cancel does not cancel the NetSuite order.";
+    $("view-note").textContent=canManageIssues()?"Assignment and status save immediately. Latest comments and item status changes appear first; View history shows all activity. Resolved issues leave the open list. Cancel does not cancel the NetSuite order.":"Read-only access. View comments, item status changes, and issue history. Editing requires issue management permission.";
     $("ticket-list").innerHTML=list.length?issueRegister(list.slice((page-1)*size,page*size)):empty("No issues match the selected filters.");
     $("row-count").textContent=`${num(list.length)} issues · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;
   }
   async function updateTicket(id,patch={},comment=null){
-    if(ticketBusy||writeStale)return;
-    const r=rows.find(x=>x.id===id);if(!r||r.issue_type==="RETAIL_BACKORDER"||closed(r))return;
+    if(!canManageIssues()||ticketBusy||writeStale)return;
+    const r=rows.find(x=>x.id===id);if(!r||r.issue_type==="RETAIL_BACKORDER"||!canEdit(r))return;
     const d=ticketDraft(id);if(comment!==null&&!comment.trim())return;
     d.error="";ticketBusy=true;render();
     try{
@@ -330,7 +337,7 @@
     finally{ticketBusy=false;render();}
   }
   async function findTicketSubstitutes(id){
-    const r=rows.find(x=>x.id===id),d=ticketDraft(id);if(!r||r.issue_type!=="CS_OUT_OF_STOCK"||closed(r)||ticketBusy||writeStale||d.searching)return;
+    const r=rows.find(x=>x.id===id),d=ticketDraft(id);if(!r||r.issue_type!=="CS_OUT_OF_STOCK"||!canEdit(r)||ticketBusy||writeStale||d.searching)return;
     const query=d.query.trim();if(!query){d.error="Enter part of an item name.";render();return;}
     d.searching=true;d.searched=false;d.error="";d.results=[];render();
     try{const result=await rpc("search_order_resolution_items",{p_search:query});if(d.query.trim()===query){d.results=Array.isArray(result)?result:[];d.searched=true;}}
@@ -347,7 +354,7 @@
     return (summary?current.flatMap(g=>g.records):current).filter(eligible);
   }
   function updateSelectionBar(list=filterRows(),slice=null){
-    const isProc=type==="RETAIL_BACKORDER";
+    const isProc=type==="RETAIL_BACKORDER"&&canManageProcurement();
     $("bulk-bar").hidden=!isProc;if(!isProc)return;
     const available=list.filter(eligible),chosen=available.filter(r=>selected.has(r.id)),stats=selectionStats(chosen);
     $("bulk-count").textContent=selectionText(chosen)+" selected";
@@ -375,7 +382,7 @@
   }
   function selectedMatching(){return filterRows().filter(r=>eligible(r)&&selected.has(r.id));}
   function openBulk(candidates,title,preselect=false,presetStatus=""){
-    if(procBusy||writeStale||$("bulk-dialog").open)return;
+    if(!canManageProcurement()||procBusy||writeStale||$("bulk-dialog").open)return;
     bulkCandidates=candidates.filter(eligible);if(!bulkCandidates.length)return;
     bulkChosen.clear();if(preselect)bulkCandidates.forEach(r=>bulkChosen.add(r.id));
     $("bulk-title").textContent=title;$("bulk-scope").textContent=selectionText(bulkCandidates)+" matching open records. Only checked lines are affected.";
@@ -392,7 +399,7 @@
     $("bulk-status").disabled=procBusy;$("bulk-po").disabled=procBusy;$("bulk-comment").disabled=procBusy;$("bulk-close").disabled=procBusy;
   }
   async function applyBulk(){
-    if(procBusy||writeStale||!$("bulk-status").value)return;
+    if(!canManageProcurement()||procBusy||writeStale||!$("bulk-status").value)return;
     const list=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));if(!list.length||list.length>500)return;
     const status=$("bulk-status").value,po=$("bulk-po").value.trim()||null,comment=$("bulk-comment").value.trim()||null;
     if(!window.confirm(`Apply "${status}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
@@ -438,7 +445,7 @@
       $("sub-results").addEventListener("change",()=>{const o=$("sub-results").selectedOptions[0];if(!o?.value)return;substituteId=o.value;substituteName=o.dataset.name||o.textContent;$("sub-selected").textContent=substituteName;});
       $("sub-clear").addEventListener("click",()=>{substituteId=null;substituteName="";$("sub-selected").textContent="No substitute available";$("sub-results").value="";});
     }
-    $("edit-fields").querySelectorAll("input,textarea,button,select").forEach(e=>{e.disabled=closed(r);});
+    $("edit-fields").querySelectorAll("input,textarea,button,select").forEach(e=>{e.disabled=!canEdit(r);});
   }
   function changeSummary(c){
     const pairs=[["previous_status","new_status","Status"],["previous_assignee","new_assignee","Assignment"],["previous_substitute","new_substitute","Substitute"],["previous_procurement_comments","procurement_comments","Procurement comments"],["previous_manufacturing_comments","manufacturing_comments","Manufacturing comments"],["previous_customer_service_comments","customer_service_comments","Customer Service comments"],["previous_po_number","po_number","PO Number"],["previous_expected_receipt_date","expected_receipt_date","Expected Receipt"]];
@@ -450,12 +457,12 @@
     editing=r;substituteId=r.substitute_item_id||null;substituteName=r.substitute_item_name||"";itemSerial++;
     $("issue-title").textContent=r.document_number+" · "+definitions[r.issue_type].title;
     $("issue-order-links").innerHTML=orderSystemLinks(r);
-    $("issue-subtitle").textContent=[r.item_name,r.order_status,closed(r)?"Archived · read-only":null].filter(Boolean).join(" · ");
+    $("issue-subtitle").textContent=[r.item_name,r.order_status,closed(r)?"Archived · read-only":!canEdit(r)?"Read-only access":null].filter(Boolean).join(" · ");
     const fields=[["Order Date",date(r.order_date)],["Ship Date",date(r.ship_date)],["Sales Order Type",r.sales_order_type],["Item",r.item_name],["Quantity",num(r.quantity)],["Order Status",r.order_status],["Current Item Status",r.current_item_status],["First Flagged",time(r.first_flagged_at)],["Last Flagged",time(r.last_flagged_at)],["Flagged By",r.flagged_by],["Last Updated By",r.updated_by],["Last Updated",time(r.updated_at)]];
     if(r.issue_type==="RETAIL_BACKORDER")fields.push(["Amount",money(r.amount)],["Don't Order If Above",money(r.max_line_cost)],["Max Unit Cost",money(r.max_unit_cost)],["Total Back Orders",num(r.total_backorders)]);
     if(closed(r))fields.push(["Archived At",time(r.closed_at)]);
     $("issue-details").innerHTML=fields.map(([l,v])=>detail(l,v)).join("");
-    message("","info","issue-error");$("new-comment").value="";$("comment-wrap").hidden=closed(r);$("save-issue").hidden=closed(r);$("save-issue").disabled=false;
+    message("","info","issue-error");$("new-comment").value="";$("comment-wrap").hidden=!canEdit(r);$("save-issue").hidden=!canEdit(r);$("save-issue").disabled=!canEdit(r);
     buildFields(r);$("issue-history").innerHTML=empty("Loading history...");
     if(!$("issue-dialog").open)$("issue-dialog").showModal();
     try{
@@ -468,7 +475,7 @@
     }catch(error){if(editing?.id===id)$("issue-history").innerHTML=empty(error.message);}
   }
   async function searchSubstitutes(){
-    if(!editing||editing.issue_type!=="CS_OUT_OF_STOCK")return;
+    if(!editing||editing.issue_type!=="CS_OUT_OF_STOCK"||!canEdit(editing))return;
     const q=$("sub-search").value.trim(),serial=++itemSerial,id=editing.id;
     if(!q)throw Error("Enter part of an item name.");
     $("sub-find").disabled=true;$("sub-note").textContent="Searching...";
@@ -480,7 +487,7 @@
     }finally{if(serial===itemSerial&&$("sub-find"))$("sub-find").disabled=false;}
   }
   async function saveIssue(){
-    const r=editing;if(!r||closed(r)||saving||procBusy||writeStale)return;
+    const r=editing;if(!canEdit(r)||saving||procBusy||writeStale)return;
     saving=true;$("save-issue").disabled=true;$("close-issue").disabled=true;message("","info","issue-error");
     const patch={expected_updated_at:r.updated_at,issue_status:$("edit-status").value};
     if(r.issue_type==="RETAIL_BACKORDER"){patch.procurement_comments=$("edit-proc").value;patch.po_number=$("edit-po").value;patch.expected_receipt_date=$("edit-eta").value||null;}
@@ -495,7 +502,7 @@
     finally{saving=false;$("save-issue").disabled=false;$("close-issue").disabled=false;}
   }
   function showAdd(){
-    if(!["ADDRESS","KEY_CUT"].includes(type))return;
+    if(!canManageIssues()||!["ADDRESS","KEY_CUT"].includes(type))return;
     $("add-title").textContent="Add "+definitions[type].title;
     $("key-cut-scope").hidden=type!=="KEY_CUT";$("add-scope").value="order";$("order-query").value="";addResults=[];addSerial++;
     message("","info","add-error");$("order-results").innerHTML=empty("Enter a document number to search.");$("add-dialog").showModal();$("order-query").focus();
@@ -506,6 +513,7 @@
     $("order-results").innerHTML=list.length?table(["Document Number","Date","Ship Date","Order Type",...(whole?[]:["Item","Quantity"]),"Order Status","Action"],list.map(r=>`<tr>${orderDocumentCell(r)}${cell(date(r.order_date))}${cell(date(r.ship_date))}${cell(r.sales_order_type)}${whole?"":cell(r.item_name)+cell(num(r.quantity),"numeric")}<td>${pill(r.order_status)}</td><td><button type="button" class="primary" data-add="${esc(addResults.indexOf(r))}">Add ${whole?"Order":"Line"}</button></td></tr>`).join("")):empty("No matching open orders.");
   }
   async function findOrders(){
+    if(!canManageIssues())return;
     const q=$("order-query").value.trim(),serial=++addSerial;
     if(q.length<2)throw Error("Enter at least two characters of the document number.");
     $("find-order").disabled=true;message("","info","add-error");$("order-results").innerHTML=empty("Searching...");
@@ -513,7 +521,7 @@
     finally{if(serial===addSerial)$("find-order").disabled=false;}
   }
   async function addOrder(index){
-    const r=addResults[index],currentType=type;if(!r||adding||!["ADDRESS","KEY_CUT"].includes(currentType))return;
+    const r=addResults[index],currentType=type;if(!canManageIssues()||!r||adding||!["ADDRESS","KEY_CUT"].includes(currentType))return;
     adding=true;$("close-add").disabled=true;$("find-order").disabled=true;$("order-results").querySelectorAll("button").forEach(b=>b.disabled=true);message("","info","add-error");
     try{
       const id=await rpc("add_order_resolution_issue",{p_type:currentType,p_order_id:r.sales_order_internal_id,p_source_key:r.line_unique_key,p_order_level:currentType==="ADDRESS"||$("add-scope").value==="order"});
@@ -542,18 +550,18 @@
   }));
   $("ticket-list").addEventListener("input",e=>{
     const t=e.target;
-    if(t.dataset.ticketComment!==undefined){const d=ticketDraft(t.dataset.ticketComment);d.comment=t.value;const post=t.closest(".issue-row")?.querySelector("[data-ticket-post]");if(post)post.disabled=ticketBusy||writeStale||!d.comment.trim();}
-    if(t.dataset.ticketQuery!==undefined)ticketDraft(t.dataset.ticketQuery).query=t.value;
+    if(canManageIssues()&&t.dataset.ticketComment!==undefined){const d=ticketDraft(t.dataset.ticketComment);d.comment=t.value;const post=t.closest(".issue-row")?.querySelector("[data-ticket-post]");if(post)post.disabled=ticketBusy||writeStale||!d.comment.trim();}
+    if(canManageIssues()&&t.dataset.ticketQuery!==undefined)ticketDraft(t.dataset.ticketQuery).query=t.value;
   });
   $("ticket-list").addEventListener("change",e=>{
-    const t=e.target,id=t.dataset.ticketId,field=t.dataset.ticketField;if(!id||!["assigned_to","issue_status","substitute_item_id"].includes(field)||ticketBusy||writeStale)return;
+    const t=e.target,id=t.dataset.ticketId,field=t.dataset.ticketField;if(!canManageIssues()||!id||!["assigned_to","issue_status","substitute_item_id"].includes(field)||ticketBusy||writeStale)return;
     const r=rows.find(x=>x.id===id);if(!r||closed(r)||r.issue_type==="RETAIL_BACKORDER"||(field==="substitute_item_id"&&!t.value))return;
     const v=t.value||null;if((r[field]||null)===v)return;updateTicket(id,{[field]:v}).catch(fail);
   });
   $("ticket-list").addEventListener("click",e=>{
     const b=e.target.closest("button");if(!b)return;const d=b.dataset;
     if(d.ticketExpand!==undefined){if(expandedTickets.has(d.ticketExpand))expandedTickets.delete(d.ticketExpand);else expandedTickets.add(d.ticketExpand);render();return;}
-    if(ticketBusy||writeStale)return;
+    if(!canManageIssues()||ticketBusy||writeStale)return;
     if(d.ticketPost!==undefined){const comment=ticketDraft(d.ticketPost).comment.trim();if(comment)updateTicket(d.ticketPost,{},comment).catch(fail);return;}
     if(d.ticketFind!==undefined){findTicketSubstitutes(d.ticketFind).catch(fail);return;}
     if(d.ticketClearSub!==undefined){updateTicket(d.ticketClearSub,{substitute_item_id:null}).catch(fail);}
@@ -574,7 +582,7 @@
     if(b.dataset.group!==undefined){groupFilter=b.dataset.group;view="line";page=1;render();}
   });
   $("table").addEventListener("change",e=>{
-    const t=e.target;if(procBusy||writeStale)return;
+    const t=e.target;if(!canManageProcurement()||procBusy||writeStale)return;
     if(t.dataset.quickStatus!==undefined){quickUpdate(t.dataset.quickStatus,t.value).catch(fail);return;}
     if(t.dataset.selectLine!==undefined){
       if(filterRows().some(r=>eligible(r)&&r.id===t.dataset.selectLine)){if(t.checked)selected.add(t.dataset.selectLine);else selected.delete(t.dataset.selectLine);}updateSelectionBar();return;
@@ -586,7 +594,7 @@
     }
     if(t.id==="select-page"){pageEligible(filterRows()).forEach(r=>{if(t.checked)selected.add(r.id);else selected.delete(r.id);});render();}
   });
-  $("select-matching").addEventListener("click",()=>{if(procBusy||writeStale)return;filterRows().filter(eligible).forEach(r=>selected.add(r.id));render();});
+  $("select-matching").addEventListener("click",()=>{if(!canManageProcurement()||procBusy||writeStale)return;filterRows().filter(eligible).forEach(r=>selected.add(r.id));render();});
   $("clear-selected").addEventListener("click",()=>{selected.clear();render();});
   $("bulk-quick-status").innerHTML=option("","Choose Procurement Status...")+definitions.RETAIL_BACKORDER.statuses.map(s=>option(s)).join("");
   $("bulk-open").addEventListener("click",()=>openBulk(selectedMatching(),"Update Selected Procurement Lines",true,$("bulk-quick-status").value));

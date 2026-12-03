@@ -111,12 +111,12 @@
 .order-system-link span{font-size:9px;text-decoration:none;display:inline-block}
 .issue-register .col-order{width:142px}
 </style></head><body>
-<div id="access" class="card access"><h1>Order Resolution Center</h1><p id="access-message" class="muted">Verifying Administrator access...</p><a class="secondary" href="index.html">Home / Sign In</a></div>
+<div id="access" class="card access"><h1>Order Resolution Center</h1><p id="access-message" class="muted">Verifying Order Resolution Center access...</p><a class="secondary" href="index.html">Home / Sign In</a></div>
 <div id="app" class="app" hidden>
-<aside class="side"><div class="brand"><div class="mark">TT</div><div><strong>Task Tracker</strong><div class="muted" style="color:#94a3b8">Administrator Workspace</div></div></div><nav class="nav"><a href="index.html">Home</a><a href="shipping-team.html">Shipping Team</a><a class="active" href="order-resolution-center.html">Order Resolution Center</a></nav><div class="side-footer"><div class="who"><strong id="user-name"></strong><span>Administrator</span></div><button id="sign-out" type="button">Sign Out</button></div></aside>
+<aside class="side"><div class="brand"><div class="mark">TT</div><div><strong>Task Tracker</strong><div class="muted" style="color:#94a3b8">Order Resolution Workspace</div></div></div><nav class="nav"><a href="index.html">Home</a><a href="shipping-team.html">Shipping Team</a><a class="active" href="order-resolution-center.html">Order Resolution Center</a></nav><div class="side-footer"><div class="who"><strong id="user-name"></strong><span id="user-role"></span></div><button id="sign-out" type="button">Sign Out</button></div></aside>
 <main class="main">
 <header class="top"><div><h1>Order Resolution Center</h1><div class="muted">Persistent sales order exceptions and departmental handoffs</div></div><div class="row"><a class="secondary" href="sales-order-dashboard.html">Sales Order Dashboard</a><button class="secondary" id="refresh" type="button">Refresh</button></div></header>
-<div class="pilot">Administrator-only pilot · External email notifications are disabled.</div>
+<div class="pilot" id="access-mode">Checking permissions...</div>
 <div id="message" class="message" role="status" hidden></div>
 <section class="tiles" aria-label="Issue dashboards">
 <button class="tile" type="button" data-type="RETAIL_BACKORDER"><strong>Retail Back Orders</strong><span class="count" id="count-RETAIL_BACKORDER">—</span><small>Open order lines · Procurement</small></button>
@@ -144,9 +144,9 @@
 <div id="order-results" class="table-wrap" style="max-height:360px;margin-top:14px;min-height:0"><div class="empty">Enter a document number to search.</div></div></dialog>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config.js"></script>
-<script src="js/task-tracker-navigation.js?v=order-resolution-20261202-1"></script>
+<script src="js/task-tracker-navigation.js?v=order-access-20261203-2"></script>
 <script src="js/order-system-links.js?v=order-links-20261203-1"></script>
-<script src="js/order-resolution-center.js?v=order-links-20261203-1"></script>
+<script src="js/order-resolution-center.js?v=order-access-20261203-2"></script>
 <script src="js/employee-signout.js?v=trusted-device-20260925-1"></script>
 <script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
 </body></html>
