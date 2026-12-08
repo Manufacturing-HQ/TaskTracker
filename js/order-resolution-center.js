@@ -113,7 +113,8 @@
       if(payload?.viewer?.can_view!==true)throw Error("Order Resolution Center view access is required.");
       rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];viewer=payload.viewer;hasHistory=includeHistory;writeStale=false;
       $("user-name").textContent=payload.viewer.employee_name||"Employee";
-      $("user-role").textContent=payload.viewer.role||"Employee";
+      $("user-role").textContent=[payload.viewer.role||"Employee",payload.viewer.department].filter(Boolean).join(" · ");
+      $("legacy-shipping-link").hidden=String(payload.viewer.department||"").trim().toLowerCase()==="procurement";
       $("access-mode").textContent=(canManageProcurement()&&canManageIssues()?"Full access":canManageProcurement()?"Retail Back Orders editing · Other issues read-only":canManageIssues()?"Issue editing · Retail Back Orders read-only":"Read-only access")+" · External email notifications are disabled.";
       $("access").hidden=true;$("app").hidden=false;
       Object.keys(definitions).forEach(k=>{$("count-"+k).textContent=num(rows.filter(r=>r.issue_type===k&&!closed(r)&&(k==="RETAIL_BACKORDER"||!resolvedTicket(r))).length);});

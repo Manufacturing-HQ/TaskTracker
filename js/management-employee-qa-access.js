@@ -130,7 +130,8 @@
           <label>Display Order<input id="oe-order" type="number" min="0" value="${esc(employee?.display_order ?? 0)}"></label>
           <label>PIN ${employee ? "(leave blank to keep existing)" : ""}<input id="oe-pin" type="password" inputmode="numeric" ${employee ? "" : "required"}></label>
           <label class="full"><input id="oe-active" type="checkbox" ${employee?.is_active === false ? "" : "checked"}> Active</label>
-          <label class="full"><input id="oe-exempt" type="checkbox" style="width:auto;min-height:auto" ${employee?.task_tracker_exempt ? "checked" : ""}> Task Tracker Exempt <span style="display:block;color:#64748b;font-weight:500;margin-top:4px">Use for active employees who may appear in QA/manual work orders but are not expected to track tasks.</span></label>
+          <label class="full"><input id="oe-exempt" type="checkbox" style="width:auto;min-height:auto" ${employee?.task_tracker_exempt ? "checked" : ""}> Task Tracker Exempt <span style="display:block;color:#64748b;font-weight:500;margin-top:4px">Disables PIN sign-in. Use only for employees who do not need to log in. Department permissions can disable manufacturing task tracking while preserving sign-in.</span></label>
+          <div class="full" id="oe-procurement-note" hidden style="padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;color:#1e40af;font-size:12px"><strong>Procurement workspace</strong><div>Leave Task Tracker Exempt unchecked and set a PIN. Department defaults allow viewing the Order Resolution Center and managing Retail Back Orders, without manufacturing task tracking. Sign-in opens Retail Back Orders. Use Default for the platform permissions unless an individual exception is needed.</div></div>
           <div class="full" id="oe-permission-block" style="border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc">
             <div style="font-weight:900;margin-bottom:4px">Platform Permissions</div>
             <div style="font-size:11px;color:#64748b;margin-bottom:10px">Role and Department provide defaults. Choose Allow or Deny only when this employee needs an exception.</div>
@@ -172,6 +173,7 @@
           `<option value="${esc(t.id)}" ${String(t.id)===String(previousTeam) ? "selected" : ""}>${esc(t.team_name)}</option>`
         ).join("");
         classification.value = selectedDepartment?.classification_code || "";
+        modal.querySelector("#oe-procurement-note").hidden = selectedDepartment?.department_code !== "PROCUREMENT";
       }
 
       function syncPinRequirement() {
