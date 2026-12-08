@@ -45,8 +45,10 @@
   async function rpc(name,args={}){const t=token();if(!t)throw Error("Sign in again to continue.");const {data,error}=await client.rpc(name,{p_session_token:t,...args});if(error)throw Error(error.message||"Request failed.");return data;}
   function message(text="",kind="info",id="message"){const e=$(id);e.textContent=text;e.dataset.kind=kind;e.hidden=!text;}
   function fail(error,id="message"){message(error?.message||String(error),"error",id);}
-  function option(v,label=v){return `<option value="${esc(v)}">${esc(label)}</option>`;}
-  function pill(v){const s=String(v||"");const cls=/^(Ordered|Covered in House|Solid Keys|Web Order|Resolved|Order Updated|Address Updated|Information Updated|Billed|Closed)$/.test(s)?"good":/Cancel|Can't Source|Too High|Invalid/.test(s)?"bad":/Pending|Awaiting|Not Listed|Out of Stock/.test(s)?"wait":"";return `<span class="pill ${cls}">${esc(fmt(v))}</span>`;}
+  // Keep the persisted status key for existing records and RPC compatibility.
+  function statusDisplay(value){return value==="Can\'t Source"?"No Longer Available":value;}
+  function option(v,label=v){return `<option value="${esc(v)}">${esc(statusDisplay(label))}</option>`;}
+  function pill(v){const s=String(v||"");const cls=/^(Ordered|Covered in House|Solid Keys|Web Order|Resolved|Order Updated|Address Updated|Information Updated|Billed|Closed)$/.test(s)?"good":/Cancel|Can't Source|Too High|Invalid/.test(s)?"bad":/Pending|Awaiting|Not Listed|Out of Stock/.test(s)?"wait":"";return `<span class="pill ${cls}">${esc(fmt(statusDisplay(v)))}</span>`;}
   function cell(v,cls=""){return `<td${cls?` class="${cls}"`:""}>${esc(fmt(v))}</td>`;}
   function commentCell(v){return `<td class="comment-cell" title="${esc(v||"")}">${esc(fmt(v))}</td>`;}
   function empty(text){return `<div class="empty">${esc(text)}</div>`;}
@@ -70,7 +72,7 @@
     const [key,kind]=spec,v=r[key];if(v==null||v==="")return null;
     if(kind==="number"){const n=Number(v);return Number.isNaN(n)?null:n;}
     if(kind==="date"){const n=Date.parse(v);return Number.isNaN(n)?null:n;}
-    return String(v);
+    return String(["issue_status","statusLabel"].includes(key)?statusDisplay(v):v);
   }
   function compareValues(a,b,kind,direction){
     if(a==null&&b==null)return 0;if(a==null)return 1;if(b==null)return -1;
@@ -146,7 +148,7 @@
         if(need==="ORDERED"&&r.issue_status!=="Ordered")return false;
         if(need==="CANCEL"&&!cancelStatuses.includes(r.issue_status))return false;
       }
-      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number,r.transponder_island_part_number,r.transponder_island_link,r.purchase_unit_price,...(isTicket()?ticketActivities(r).flatMap(e=>[e.body,e.author,e.department]):[])].some(v=>String(v??"").toLowerCase().includes(query));
+      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,statusDisplay(r.issue_status),r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number,r.transponder_island_part_number,r.transponder_island_link,r.purchase_unit_price,...(isTicket()?ticketActivities(r).flatMap(e=>[e.body,e.author,e.department]):[])].some(v=>String(v??"").toLowerCase().includes(query));
     });
   }
   function summarize(list){
@@ -164,7 +166,7 @@
     }
     return [...groups.values()].map(g=>{
       const keys=Object.keys(g.statusLines),ratio=g.min==null||g.max==null?null:g.min<=0?(g.max>g.min?Infinity:0):(g.max-g.min)/g.min;
-      return {...g,orderCount:g.orders.size,avgLine:g.pricedLines?g.amount/g.pricedLines:null,avgUnit:g.pricedQty?g.pricedAmount/g.pricedQty:null,varianceRatio:ratio,variance:ratio!=null&&ratio>=.10,pendingQty:g.statusQty["Pending Procurement Review"]||0,orderedQty:g.statusQty.Ordered||0,cancelQty:cancelStatuses.reduce((n,s)=>n+(g.statusQty[s]||0),0),statusLabel:keys.length===1?keys[0]:"Mixed",statusDetail:keys.map(s=>s+": "+num(g.statusQty[s])+" qty / "+g.statusLines[s]+" lines").join("\n")};
+      return {...g,orderCount:g.orders.size,avgLine:g.pricedLines?g.amount/g.pricedLines:null,avgUnit:g.pricedQty?g.pricedAmount/g.pricedQty:null,varianceRatio:ratio,variance:ratio!=null&&ratio>=.10,pendingQty:g.statusQty["Pending Procurement Review"]||0,orderedQty:g.statusQty.Ordered||0,cancelQty:cancelStatuses.reduce((n,s)=>n+(g.statusQty[s]||0),0),statusLabel:keys.length===1?keys[0]:"Mixed",statusDetail:keys.map(s=>statusDisplay(s)+": "+num(g.statusQty[s])+" qty / "+g.statusLines[s]+" lines").join("\n")};
     }).sort((a,b)=>b.totalBackorders-a.totalBackorders||a.name.localeCompare(b.name));
   }
   function canManageProcurement(){return viewer?.can_manage_procurement===true;}
@@ -174,7 +176,7 @@
   function quickStatus(r){
     if(!canEdit(r))return pill(r.issue_status);
     const statuses=definitions.RETAIL_BACKORDER.statuses,tone=["Ordered","Covered in House","Solid Keys","Web Order"].includes(r.issue_status)?"good":cancelStatuses.includes(r.issue_status)||r.issue_status==="Invalid"?"bad":"wait";
-    return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(s)}</option>`).join("")}</select>`;
+    return `<select class="quick-status" data-quick-status="${esc(r.id)}" data-tone="${tone}" aria-label="Procurement status for ${esc(r.document_number)}" ${procBusy||writeStale?"disabled":""}>${statuses.map(s=>`<option value="${esc(s)}" ${s===r.issue_status?"selected":""}>${esc(statusDisplay(s))}</option>`).join("")}</select>`;
   }
   function orderSystemLinks(r){return window.TaskTrackerOrderLinks.render(r.document_number,r.sales_order_internal_id);}
   function orderDocumentCell(r,editable=false){
@@ -216,7 +218,7 @@
     const slice=display.slice((page-1)*pageSize,page*pageSize);
     $("line-view").classList.toggle("active",!summary);$("item-view").classList.toggle("active",summary);
     $("group-filter").hidden=!groupFilter;$("group-label").textContent=groupFilter?"Item filter: "+groupFilter:"";
-    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
+    $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, No Longer Available or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
     if(!canManageProcurement())$("view-note").textContent="Read-only access. Filter and sort orders, review issue history, and open NetSuite or Internal links. Procurement updates require editing permission.";
     $("view-note").textContent+=" Click an item to view supplier details. Last Purchase Unit Price is the most recently recorded USD unit price across the item's back-order history.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
@@ -468,7 +470,7 @@
     const list=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));if(!list.length||list.length>500)return;
     const status=$("bulk-status").value,po=$("bulk-po").value.trim()||null,comment=$("bulk-comment").value.trim()||null;
     if(!bulkPricesValid(list)){fail(Error("Enter a valid USD purchase unit price or leave it blank."),"bulk-error");return;}
-    if(!window.confirm(`Apply "${status}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
+    if(!window.confirm(`Apply "${statusDisplay(status)}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
     procBusy=true;renderBulk();render();message("","info","bulk-error");
     try{
       const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"&&bulkPrice(r)?{purchase_unit_price:bulkPrice(r)}:{})})),p_status:status,p_po_number:po,p_comment:comment});
@@ -495,7 +497,7 @@
   function textarea(id,v){return `<textarea id="${id}" maxlength="10000">${esc(v??"")}</textarea>`;}
   function select(id,opts,current){return `<select id="${id}">${opts.map(o=>`<option value="${esc(o[0])}" ${o[0]===current?"selected":""}>${esc(o[1])}</option>`).join("")}</select>`;}
   function buildFields(r){
-    let html=field("edit-status",r.issue_type==="RETAIL_BACKORDER"?"Procurement Status":"Issue Status",select("edit-status",definitions[r.issue_type].statuses.map(s=>[s,s]),r.issue_status));
+    let html=field("edit-status",r.issue_type==="RETAIL_BACKORDER"?"Procurement Status":"Issue Status",select("edit-status",definitions[r.issue_type].statuses.map(s=>[s,statusDisplay(s)]),r.issue_status));
     if(r.issue_type==="RETAIL_BACKORDER"){
       html+=`<div class="field" id="edit-price-wrap" ${r.issue_status==="Ordered"?"":"hidden"}><label for="edit-price">Purchase Unit Price (USD, optional)</label><input id="edit-price" type="text" inputmode="decimal" value="${esc(r.issue_status==="Ordered"?r.purchase_unit_price??"":"")}" placeholder="Enter price per unit"><span class="muted">Optional. Leave blank to preserve any previously recorded price. You can enter the price later.</span></div>`+field("edit-po","PO Number",input("edit-po",r.po_number))+field("edit-eta","Expected Receipt Date",input("edit-eta",r.expected_receipt_date,"date"))+field("edit-proc","Procurement Comments",textarea("edit-proc",r.procurement_comments),true);
       html+='<div class="full badge-note">Procurement decisions update the Sales Order item status only while the line is in a Procurement status. Existing ready-to-pick, production and other statuses are not overwritten.</div>';
@@ -517,7 +519,7 @@
   }
   function changeSummary(c){
     const pairs=[["previous_status","new_status","Status"],["previous_assignee","new_assignee","Assignment"],["previous_substitute","new_substitute","Substitute"],["previous_procurement_comments","procurement_comments","Procurement comments"],["previous_manufacturing_comments","manufacturing_comments","Manufacturing comments"],["previous_customer_service_comments","customer_service_comments","Customer Service comments"],["previous_po_number","po_number","PO Number"],["previous_expected_receipt_date","expected_receipt_date","Expected Receipt"],["previous_purchase_unit_price","purchase_unit_price","Purchase unit price (USD)"],["previous_transponder_island_part_number","transponder_island_part_number","Transponder Island part number"],["previous_transponder_island_link","transponder_island_link","Transponder Island link"]];
-    return pairs.filter(([a,b])=>Object.prototype.hasOwnProperty.call(c,a)&&c[a]!==c[b]).map(([a,b,label])=>label+": "+fmt(c[a])+" → "+fmt(c[b])).concat(c.order_status?["NetSuite order status: "+c.order_status]:[],c.sales_order_status_updated?["Sales Order item status synchronized."]:[]);
+    return pairs.filter(([a,b])=>Object.prototype.hasOwnProperty.call(c,a)&&c[a]!==c[b]).map(([a,b,label])=>label+": "+fmt(a==="previous_status"?statusDisplay(c[a]):c[a])+" → "+fmt(b==="new_status"?statusDisplay(c[b]):c[b])).concat(c.order_status?["NetSuite order status: "+c.order_status]:[],c.sales_order_status_updated?["Sales Order item status synchronized."]:[]);
   }
   async function openIssue(id){
     const r=rows.find(x=>x.id===id);if(!r)return;
