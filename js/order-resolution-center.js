@@ -28,7 +28,6 @@
   function itemSupplierButton(r){
     return `<button type="button" class="link-button" data-supplier-issue="${esc(r.id)}" title="View item sourcing details">${esc(fmt(r.item_name))}</button>`;
   }
-  const priceGroupKey=r=>r.master_item_id?"item:"+r.master_item_id:itemKey(r)?"name:"+itemKey(r):"issue:"+r.id;
   const date=v=>v?String(v).slice(0,10):"—";
   const time=v=>v?new Date(v).toLocaleString("en-US",{timeZone:"America/New_York"}):"—";
   const fmt=v=>v==null||v===""?"—":String(v);
@@ -433,28 +432,19 @@
     }catch(error){fail(error,"supplier-error");}
     finally{supplierSaving=false;$("supplier-save").disabled=false;$("supplier-close").disabled=false;}
   }
-  function bulkPriceGroups(list){
-    const groups=new Map();
-    for(const r of list){
-      const key=priceGroupKey(r);
-      if(!groups.has(key))groups.set(key,{key,name:r.item_name||r.document_number||"Unidentified item",count:0,last:r.last_purchase_unit_price});
-      groups.get(key).count++;
-    }
-    return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
-  }
+  function bulkPrice(r){return String(bulkPrices.get(r.id)??"").trim();}
   function bulkPricesValid(list){
-    return $("bulk-status").value!=="Ordered"||bulkPriceGroups(list).every(g=>{const price=String(bulkPrices.get(g.key)??"").trim();return !price||validPrice(price);});
+    return $("bulk-status").value!=="Ordered"||list.every(r=>!bulkPrice(r)||validPrice(bulkPrice(r)));
+  }
+  function bulkPriceCell(r){
+    const editable=!procBusy&&!writeStale&&bulkChosen.has(r.id)&&$("bulk-status").value==="Ordered";
+    const recorded=r.purchase_unit_price!=null?unitPrice(r.purchase_unit_price):"";
+    const title=recorded?"Previously recorded on this line: "+recorded+". Leave blank to keep it.":"Optional USD price per unit. Select this line and choose Ordered to enter a price.";
+    return `<td class="bulk-price-cell"><input type="text" inputmode="decimal" data-bulk-price="${esc(r.id)}" aria-label="Optional purchase unit price in USD for ${esc(r.document_number)} ${esc(r.item_name)}" title="${esc(title)}" placeholder="${esc(recorded||"Optional")}" value="${esc(bulkPrices.get(r.id)??"")}" ${editable?"":"disabled"}></td>`;
   }
   function updateBulkApply(){
     const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));
     $("bulk-apply").disabled=procBusy||writeStale||chosen.length<1||chosen.length>500||!$("bulk-status").value||!bulkPricesValid(chosen);
-  }
-  function renderBulkPrices(list){
-    const show=$("bulk-status").value==="Ordered";
-    $("bulk-prices-wrap").hidden=!show;
-    if(!show){$("bulk-prices").innerHTML="";return;}
-    const groups=bulkPriceGroups(list);
-    $("bulk-prices").innerHTML=groups.map(g=>`<div class="field"><label>${esc(g.name)} · ${num(g.count)} line(s)</label><input type="text" inputmode="decimal" data-bulk-price="${esc(g.key)}" aria-label="USD purchase unit price for ${esc(g.name)}" placeholder="Optional unit price in USD" value="${esc(bulkPrices.get(g.key)??"")}" ${procBusy?"disabled":""}><span class="muted">Last recorded: ${esc(unitPrice(g.last))}</span></div>`).join("")||empty("Select at least one line.");
   }
   function openBulk(candidates,title,preselect=false,presetStatus=""){
     if(!canManageProcurement()||procBusy||writeStale||$("bulk-dialog").open)return;
@@ -465,11 +455,11 @@
     $("bulk-po").value="";$("bulk-comment").value="";message("","info","bulk-error");renderBulk();$("bulk-dialog").showModal();
   }
   function renderBulk(){
-    $("bulk-lines").innerHTML=bulkCandidates.length?table(["Select","Document Number","Item","Quantity","Max Unit Cost","Current Item Status","Procurement Status","Order Status"],bulkCandidates.map(r=>`<tr><td class="select-col"><input type="checkbox" data-bulk-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${bulkChosen.has(r.id)?"checked":""} ${procBusy?"disabled":""}></td>${orderDocumentCell(r)}${cell(r.item_name)}${cell(num(r.quantity),"numeric")}${cell(money(r.max_unit_cost),"numeric")}<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td><td>${pill(r.order_status)}</td></tr>`).join("")):empty("No open lines to update.");
+    $("bulk-lines").innerHTML=bulkCandidates.length?table(["Select","Document Number","Item","Quantity","Max Unit Cost","Purchase Unit Price (USD)","Current Item Status","Procurement Status","Order Status"],bulkCandidates.map(r=>`<tr><td class="select-col"><input type="checkbox" data-bulk-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${bulkChosen.has(r.id)?"checked":""} ${procBusy?"disabled":""}></td>${orderDocumentCell(r)}${cell(r.item_name)}${cell(num(r.quantity),"numeric")}${cell(money(r.max_unit_cost),"numeric")}${bulkPriceCell(r)}<td>${pill(r.current_item_status)}</td><td>${pill(r.issue_status)}</td><td>${pill(r.order_status)}</td></tr>`).join("")):empty("No open lines to update.");
     const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)),stats=selectionStats(chosen);
     $("bulk-dialog-count").textContent=selectionText(chosen)+` selected out of ${num(bulkCandidates.length)} matching lines${chosen.length>500?" (maximum 500 per batch)":""}`;
     $("bulk-dialog-mixed").hidden=!stats.mixed;
-    renderBulkPrices(chosen);updateBulkApply();
+    updateBulkApply();
     $("bulk-select-all").disabled=procBusy||bulkChosen.size===bulkCandidates.length;$("bulk-select-none").disabled=procBusy||bulkChosen.size===0;
     $("bulk-status").disabled=procBusy;$("bulk-po").disabled=procBusy;$("bulk-comment").disabled=procBusy;$("bulk-close").disabled=procBusy;
   }
@@ -481,7 +471,7 @@
     if(!window.confirm(`Apply "${status}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
     procBusy=true;renderBulk();render();message("","info","bulk-error");
     try{
-      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"&&String(bulkPrices.get(priceGroupKey(r))??"").trim()?{purchase_unit_price:String(bulkPrices.get(priceGroupKey(r))).trim()}:{})})),p_status:status,p_po_number:po,p_comment:comment});
+      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"&&bulkPrice(r)?{purchase_unit_price:bulkPrice(r)}:{})})),p_status:status,p_po_number:po,p_comment:comment});
       $("bulk-dialog").close();list.forEach(r=>selected.delete(r.id));bulkChosen.clear();
       message(`${num(result.updated_count)} Procurement line(s) updated. ${num(result.sales_order_status_updated_count)} Sales Order item status(es) synchronized.`,"success");
       try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Updates saved, but refreshing failed. Click Refresh before making further changes: "+error.message));}
@@ -689,7 +679,7 @@
   $("bulk-select-all").addEventListener("click",()=>{if(!procBusy){bulkCandidates.forEach(r=>bulkChosen.add(r.id));renderBulk();}});
   $("bulk-select-none").addEventListener("click",()=>{if(!procBusy){bulkChosen.clear();renderBulk();}});
   $("bulk-lines").addEventListener("change",e=>{if(procBusy||e.target.dataset.bulkLine===undefined)return;const id=e.target.dataset.bulkLine;if(e.target.checked)bulkChosen.add(id);else bulkChosen.delete(id);renderBulk();});
-  $("bulk-prices").addEventListener("input",e=>{if(!procBusy&&e.target.dataset.bulkPrice!==undefined){bulkPrices.set(e.target.dataset.bulkPrice,e.target.value);updateBulkApply();}});
+  $("bulk-lines").addEventListener("input",e=>{const id=e.target.dataset.bulkPrice;if(procBusy||writeStale||id===undefined||!bulkChosen.has(id)||$("bulk-status").value!=="Ordered"||!bulkCandidates.some(r=>r.id===id&&eligible(r)))return;bulkPrices.set(id,e.target.value);updateBulkApply();});
   $("bulk-status").addEventListener("change",renderBulk);
   $("supplier-close").addEventListener("click",()=>{if(!supplierSaving)$("supplier-dialog").close();});
   $("supplier-dialog").addEventListener("cancel",e=>{if(supplierSaving)e.preventDefault();});
