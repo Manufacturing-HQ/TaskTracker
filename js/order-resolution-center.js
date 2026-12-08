@@ -442,7 +442,7 @@
     return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
   }
   function bulkPricesValid(list){
-    return $("bulk-status").value!=="Ordered"||bulkPriceGroups(list).every(g=>validPrice(bulkPrices.get(g.key)));
+    return $("bulk-status").value!=="Ordered"||bulkPriceGroups(list).every(g=>{const price=String(bulkPrices.get(g.key)??"").trim();return !price||validPrice(price);});
   }
   function updateBulkApply(){
     const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));
@@ -453,7 +453,7 @@
     $("bulk-prices-wrap").hidden=!show;
     if(!show){$("bulk-prices").innerHTML="";return;}
     const groups=bulkPriceGroups(list);
-    $("bulk-prices").innerHTML=groups.map(g=>`<div class="field"><label>${esc(g.name)} · ${num(g.count)} line(s)</label><input type="number" min="0" max="9999999999.9999" step="0.0001" inputmode="decimal" data-bulk-price="${esc(g.key)}" aria-label="USD purchase unit price for ${esc(g.name)}" placeholder="Unit price in USD" value="${esc(bulkPrices.get(g.key)??"")}" ${procBusy?"disabled":""}><span class="muted">Last recorded: ${esc(unitPrice(g.last))}</span></div>`).join("")||empty("Select at least one line.");
+    $("bulk-prices").innerHTML=groups.map(g=>`<div class="field"><label>${esc(g.name)} · ${num(g.count)} line(s)</label><input type="text" inputmode="decimal" data-bulk-price="${esc(g.key)}" aria-label="USD purchase unit price for ${esc(g.name)}" placeholder="Optional unit price in USD" value="${esc(bulkPrices.get(g.key)??"")}" ${procBusy?"disabled":""}><span class="muted">Last recorded: ${esc(unitPrice(g.last))}</span></div>`).join("")||empty("Select at least one line.");
   }
   function openBulk(candidates,title,preselect=false,presetStatus=""){
     if(!canManageProcurement()||procBusy||writeStale||$("bulk-dialog").open)return;
@@ -476,11 +476,11 @@
     if(!canManageProcurement()||procBusy||writeStale||!$("bulk-status").value)return;
     const list=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));if(!list.length||list.length>500)return;
     const status=$("bulk-status").value,po=$("bulk-po").value.trim()||null,comment=$("bulk-comment").value.trim()||null;
-    if(!bulkPricesValid(list)){fail(Error("Enter a valid USD purchase unit price for each selected item."),"bulk-error");return;}
+    if(!bulkPricesValid(list)){fail(Error("Enter a valid USD purchase unit price or leave it blank."),"bulk-error");return;}
     if(!window.confirm(`Apply "${status}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
     procBusy=true;renderBulk();render();message("","info","bulk-error");
     try{
-      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"?{purchase_unit_price:String(bulkPrices.get(priceGroupKey(r))).trim()}:{})})),p_status:status,p_po_number:po,p_comment:comment});
+      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"&&String(bulkPrices.get(priceGroupKey(r))??"").trim()?{purchase_unit_price:String(bulkPrices.get(priceGroupKey(r))).trim()}:{})})),p_status:status,p_po_number:po,p_comment:comment});
       $("bulk-dialog").close();list.forEach(r=>selected.delete(r.id));bulkChosen.clear();
       message(`${num(result.updated_count)} Procurement line(s) updated. ${num(result.sales_order_status_updated_count)} Sales Order item status(es) synchronized.`,"success");
       try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Updates saved, but refreshing failed. Click Refresh before making further changes: "+error.message));}
@@ -506,7 +506,7 @@
   function buildFields(r){
     let html=field("edit-status",r.issue_type==="RETAIL_BACKORDER"?"Procurement Status":"Issue Status",select("edit-status",definitions[r.issue_type].statuses.map(s=>[s,s]),r.issue_status));
     if(r.issue_type==="RETAIL_BACKORDER"){
-      html+=`<div class="field" id="edit-price-wrap" ${r.issue_status==="Ordered"?"":"hidden"}><label for="edit-price">Purchase Unit Price (USD)</label><input id="edit-price" type="number" min="0" max="9999999999.9999" step="0.0001" inputmode="decimal" value="${esc(r.issue_status==="Ordered"?r.purchase_unit_price??"":"")}" placeholder="Enter price per unit"><span class="muted">Required when marking Ordered. Existing historical orders may be priced later.</span></div>`+field("edit-po","PO Number",input("edit-po",r.po_number))+field("edit-eta","Expected Receipt Date",input("edit-eta",r.expected_receipt_date,"date"))+field("edit-proc","Procurement Comments",textarea("edit-proc",r.procurement_comments),true);
+      html+=`<div class="field" id="edit-price-wrap" ${r.issue_status==="Ordered"?"":"hidden"}><label for="edit-price">Purchase Unit Price (USD, optional)</label><input id="edit-price" type="text" inputmode="decimal" value="${esc(r.issue_status==="Ordered"?r.purchase_unit_price??"":"")}" placeholder="Enter price per unit"><span class="muted">Optional. Leave blank to preserve any previously recorded price. You can enter the price later.</span></div>`+field("edit-po","PO Number",input("edit-po",r.po_number))+field("edit-eta","Expected Receipt Date",input("edit-eta",r.expected_receipt_date,"date"))+field("edit-proc","Procurement Comments",textarea("edit-proc",r.procurement_comments),true);
       html+='<div class="full badge-note">Procurement decisions update the Sales Order item status only while the line is in a Procurement status. Existing ready-to-pick, production and other statuses are not overwritten.</div>';
     }else if(r.issue_type==="CS_OUT_OF_STOCK"){
       html+=`<div class="field full"><label for="sub-search">Substitute Item</label><div class="row"><strong id="sub-selected">${esc(substituteName||"No substitute available")}</strong><button id="sub-clear" class="secondary" type="button">No substitute available</button></div><div class="inline-search"><input id="sub-search" type="search" placeholder="Search all Task Tracker items"><button id="sub-find" type="button" class="secondary">Search</button></div><select id="sub-results" aria-label="Matching substitute items" hidden></select><div class="muted" id="sub-note">Search by item name, then select a result.</div></div>`;
@@ -569,7 +569,7 @@
     const patch={expected_updated_at:r.updated_at,issue_status:$("edit-status").value};
     if(r.issue_type==="RETAIL_BACKORDER"&&patch.issue_status==="Ordered"){
       const price=$("edit-price").value.trim();
-      if((r.issue_status!=="Ordered"||price)&&!validPrice(price)){fail(Error("Enter a valid USD purchase unit price."),"issue-error");return;}
+      if(price&&!validPrice(price)){fail(Error("Enter a valid USD purchase unit price."),"issue-error");return;}
       if(price)patch.purchase_unit_price=price;
     }
     saving=true;$("save-issue").disabled=true;$("close-issue").disabled=true;message("","info","issue-error");
