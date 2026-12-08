@@ -13,6 +13,22 @@
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const num=v=>v==null||v===""?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2});
   const money=v=>v==null||v===""?"—":Number(v).toLocaleString("en-US",{style:"currency",currency:"USD"});
+
+  const unitPrice=v=>v==null||v===""?"—":Number(v).toLocaleString("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4});
+  function validPrice(value){return /^[0-9]{1,10}(\.[0-9]{1,4})?$/.test(String(value??"").trim());}
+  function supplierUrl(value){
+    const url=String(value??"").trim();
+    if(!url||url.length>2048||url.includes("\\")||!/^https?:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?([/?#][^\s\u0000-\u001f\u007f]*)?$/i.test(url))return "";
+    try{const parsed=new URL(url);return ["https:","http:"].includes(parsed.protocol)&&!parsed.username&&!parsed.password?parsed.href:"";}catch{return "";}
+  }
+  function supplierLink(value){
+    const url=supplierUrl(value);
+    return url?`<a class="supplier-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Open Transponder Island product page in a new tab">Open link ↗</a>`:"—";
+  }
+  function itemSupplierButton(r){
+    return `<button type="button" class="link-button" data-supplier-issue="${esc(r.id)}" title="View item sourcing details">${esc(fmt(r.item_name))}</button>`;
+  }
+  const priceGroupKey=r=>r.master_item_id?"item:"+r.master_item_id:itemKey(r)?"name:"+itemKey(r):"issue:"+r.id;
   const date=v=>v?String(v).slice(0,10):"—";
   const time=v=>v?new Date(v).toLocaleString("en-US",{timeZone:"America/New_York"}):"—";
   const fmt=v=>v==null||v===""?"—":String(v);
@@ -23,6 +39,7 @@
   const sortStates=new Map(),selected=new Set(),bulkChosen=new Set();
   const cancelStatuses=["Out of Stock","Can't Source","Purchase Price Too High"];
   let bulkCandidates=[],procBusy=false,writeStale=false;
+  const bulkPrices=new Map();let supplierEditing=null,supplierSaving=false;
   let viewer={},ticketScope="OPEN",ticketBusy=false;
   const ticketDrafts=new Map(),expandedTickets=new Set();
   const token=()=>sessionStorage.getItem(config.sessionStorageKey);
@@ -46,8 +63,8 @@
   function sortKey(){return type+":"+(type==="RETAIL_BACKORDER"&&view==="summary"?"summary":"line");}
   function sortSpec(h){
     const summary=type==="RETAIL_BACKORDER"&&view==="summary";
-    const line={"Date":["order_date","date"],"Ship Date":["ship_date","date"],"Document Number":["document_number","text"],"Sales Order Type":["sales_order_type","text"],"Item":["item_name","text"],"Quantity":["quantity","number"],"Amount":["amount","number"],"Don't Order If Above":["max_line_cost","number"],"Max Unit Cost":["max_unit_cost","number"],"Total Back Orders":["total_backorders","number"],"Current Item Status":["current_item_status","text"],"Procurement Status":["issue_status","text"],"Procurement Comments":["procurement_comments","text"],"PO Number":["po_number","text"],"Expected Receipt":["expected_receipt_date","date"],"Substitute Item":["substitute_item_name","text"],"Manufacturing Comments":["manufacturing_comments","text"],"Customer Service Comments":["customer_service_comments","text"],"Issue Status":["issue_status","text"],"Assigned To":["assigned_label","text"],"Order Status":["order_status","text"],"First Flagged":["first_flagged_at","date"],"Last Flagged":["last_flagged_at","date"]};
-    const group={"Item":["name","text"],"Orders":["orderCount","number"],"Order Lines":["lines","number"],"Flagged Qty":["qty","number"],"Total Back Orders":["totalBackorders","number"],"Pending Qty":["pendingQty","number"],"Ordered Qty":["orderedQty","number"],"Cancel Qty":["cancelQty","number"],"Procurement Status":["statusLabel","text"],"Avg Line Amount":["avgLine","number"],"Weighted Avg Unit Price":["avgUnit","number"],"Max Unit Cost Range":["min","number"],"Price Variance":["varianceRatio","number"]};
+    const line={"Date":["order_date","date"],"Ship Date":["ship_date","date"],"Document Number":["document_number","text"],"Sales Order Type":["sales_order_type","text"],"Item":["item_name","text"],"Purchase Unit Price (USD)":["purchase_unit_price","number"],"Quantity":["quantity","number"],"Amount":["amount","number"],"Don't Order If Above":["max_line_cost","number"],"Max Unit Cost":["max_unit_cost","number"],"Total Back Orders":["total_backorders","number"],"Current Item Status":["current_item_status","text"],"Procurement Status":["issue_status","text"],"Procurement Comments":["procurement_comments","text"],"PO Number":["po_number","text"],"Expected Receipt":["expected_receipt_date","date"],"Substitute Item":["substitute_item_name","text"],"Manufacturing Comments":["manufacturing_comments","text"],"Customer Service Comments":["customer_service_comments","text"],"Issue Status":["issue_status","text"],"Assigned To":["assigned_label","text"],"Order Status":["order_status","text"],"First Flagged":["first_flagged_at","date"],"Last Flagged":["last_flagged_at","date"]};
+    const group={"Item":["name","text"],"Transponder Island Part Number":["partNumber","text"],"Last Purchase Unit Price (USD)":["lastPurchasePrice","number"],"Orders":["orderCount","number"],"Order Lines":["lines","number"],"Flagged Qty":["qty","number"],"Total Back Orders":["totalBackorders","number"],"Pending Qty":["pendingQty","number"],"Ordered Qty":["orderedQty","number"],"Cancel Qty":["cancelQty","number"],"Procurement Status":["statusLabel","text"],"Avg Line Amount":["avgLine","number"],"Weighted Avg Unit Price":["avgUnit","number"],"Max Unit Cost Range":["min","number"],"Price Variance":["varianceRatio","number"]};
     return (summary?group:line)[h]||null;
   }
   function sortValue(r,spec){
@@ -129,16 +146,18 @@
         if(need==="ORDERED"&&r.issue_status!=="Ordered")return false;
         if(need==="CANCEL"&&!cancelStatuses.includes(r.issue_status))return false;
       }
-      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number,...(isTicket()?ticketActivities(r).flatMap(e=>[e.body,e.author,e.department]):[])].some(v=>String(v??"").toLowerCase().includes(query));
+      return !query||[r.document_number,r.item_name,r.sales_order_type,r.issue_status,r.current_item_status,r.order_status,r.assigned_label,r.substitute_item_name,r.procurement_comments,r.manufacturing_comments,r.customer_service_comments,r.po_number,r.transponder_island_part_number,r.transponder_island_link,r.purchase_unit_price,...(isTicket()?ticketActivities(r).flatMap(e=>[e.body,e.author,e.department]):[])].some(v=>String(v??"").toLowerCase().includes(query));
     });
   }
   function summarize(list){
     const groups=new Map();
     for(const r of list){
       const key=itemKey(r)||"(unidentified item)";let g=groups.get(key);
-      if(!g){g={key,name:r.item_name||"Unidentified item",lines:0,orders:new Set(),qty:0,amount:0,pricedLines:0,pricedAmount:0,pricedQty:0,totalBackorders:0,min:null,max:null,statusQty:{},statusLines:{},records:[]};groups.set(key,g);}
+      if(!g){g={key,name:r.item_name||"Unidentified item",lines:0,orders:new Set(),qty:0,amount:0,pricedLines:0,pricedAmount:0,pricedQty:0,totalBackorders:0,min:null,max:null,statusQty:{},statusLines:{},records:[],partNumber:r.transponder_island_part_number,partLink:r.transponder_island_link,lastPurchasePrice:r.last_purchase_unit_price,lastPurchaseAt:r.last_purchase_price_at,supplierRecord:r};groups.set(key,g);}
       const q=r.quantity!=null&&Number.isFinite(Number(r.quantity))?Number(r.quantity):0,a=Number(r.amount),cost=Number(r.max_unit_cost),s=r.issue_status||"Unknown";
-      g.lines++;g.orders.add(r.sales_order_internal_id);g.records.push(r);g.qty+=q;g.statusQty[s]=(g.statusQty[s]||0)+q;g.statusLines[s]=(g.statusLines[s]||0)+1;
+      g.lines++;g.orders.add(r.sales_order_internal_id);g.records.push(r);
+      if(!g.supplierRecord.master_item_id&&r.master_item_id){g.supplierRecord=r;g.partNumber=r.transponder_island_part_number;g.partLink=r.transponder_island_link;}
+      if(r.last_purchase_unit_price!=null&&(g.lastPurchasePrice==null||String(r.last_purchase_price_at||"")>String(g.lastPurchaseAt||""))){g.lastPurchasePrice=r.last_purchase_unit_price;g.lastPurchaseAt=r.last_purchase_price_at;}g.qty+=q;g.statusQty[s]=(g.statusQty[s]||0)+q;g.statusLines[s]=(g.statusLines[s]||0)+1;
       if(r.amount!=null&&Number.isFinite(a)){g.amount+=a;g.pricedLines++;if(q>0){g.pricedAmount+=a;g.pricedQty+=q;}}
       g.totalBackorders=Math.max(g.totalBackorders,Number(r.total_backorders)||0);
       if(r.max_unit_cost!=null&&Number.isFinite(cost)){g.min=g.min==null?cost:Math.min(g.min,cost);g.max=g.max==null?cost:Math.max(g.max,cost);}
@@ -166,24 +185,24 @@
     const proc=type==="RETAIL_BACKORDER";
     let headers=[...(proc&&canManageProcurement()?["__select"]:[]),"Date","Ship Date","Document Number","Sales Order Type"];
     if(type!=="ADDRESS")headers.push("Item","Quantity");
-    if(proc)headers.push("Amount","Don't Order If Above","Max Unit Cost","Total Back Orders","Current Item Status","Procurement Status","Procurement Comments","PO Number","Expected Receipt");
+    if(proc)headers.push("Amount","Don't Order If Above","Max Unit Cost","Total Back Orders","Current Item Status","Procurement Status","Purchase Unit Price (USD)","Procurement Comments","PO Number","Expected Receipt");
     else if(type==="CS_OUT_OF_STOCK")headers.push("Current Item Status","Substitute Item","Manufacturing Comments","Customer Service Comments","Issue Status");
     else headers.push("Assigned To","Issue Status");
     headers.push("Order Status","First Flagged","Last Flagged","Actions");
     return table(headers,list.map(r=>{
       let s=proc&&canManageProcurement()?`<td class="select-col">${closed(r)?"—":`<input type="checkbox" data-select-line="${esc(r.id)}" aria-label="Select ${esc(r.document_number)} ${esc(r.item_name)}" ${selected.has(r.id)?"checked":""} ${procBusy||writeStale?"disabled":""}>`}</td>`:"";
       s+=cell(date(r.order_date))+cell(date(r.ship_date))+orderDocumentCell(r,true)+cell(r.sales_order_type);
-      if(type!=="ADDRESS")s+=cell(r.item_name)+cell(num(r.quantity),"numeric");
-      if(proc)s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${quickStatus(r)}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
+      if(type!=="ADDRESS")s+=(proc?`<td>${itemSupplierButton(r)}</td>`:cell(r.item_name))+cell(num(r.quantity),"numeric");
+      if(proc)s+=cell(money(r.amount),"numeric")+cell(money(r.max_line_cost),"numeric")+cell(money(r.max_unit_cost),"numeric")+cell(num(r.total_backorders),"numeric")+`<td>${pill(r.current_item_status)}</td><td>${quickStatus(r)}</td>`+`<td class="numeric">${r.issue_status==="Ordered"&&canEdit(r)?`<button class="link-button" type="button" data-open="${esc(r.id)}" title="View or enter purchase price">${r.purchase_unit_price==null?"Enter price":esc(unitPrice(r.purchase_unit_price))}</button>`:esc(unitPrice(r.purchase_unit_price))}</td>`+commentCell(r.procurement_comments)+cell(r.po_number)+cell(date(r.expected_receipt_date));
       else if(type==="CS_OUT_OF_STOCK")s+=`<td>${pill(r.current_item_status)}</td>`+cell(r.substitute_item_name||"No substitute available")+commentCell(r.manufacturing_comments)+commentCell(r.customer_service_comments)+`<td>${pill(r.issue_status)}</td>`;
       else s+=cell(r.assigned_label||"Unassigned")+`<td>${pill(r.issue_status)}</td>`;
       return `<tr>${s}<td>${pill(r.order_status)}</td>${cell(date(r.first_flagged_at))}${cell(date(r.last_flagged_at))}<td><button type="button" class="secondary" data-open="${esc(r.id)}">${canEdit(r)?"Edit / History":"History"}</button></td></tr>`;
     }).join(""),true);
   }
   function summaryTable(list){
-    return table([...(canManageProcurement()?["__select"]:[]),"Item","Orders","Order Lines","Flagged Qty","Total Back Orders","Pending Qty","Ordered Qty","Cancel Qty","Procurement Status","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance",...(canManageProcurement()?["Actions"]:[])],list.map(g=>{
+    return table([...(canManageProcurement()?["__select"]:[]),"Item","Transponder Island Part Number","Transponder Island Link","Last Purchase Unit Price (USD)","Orders","Order Lines","Flagged Qty","Total Back Orders","Pending Qty","Ordered Qty","Cancel Qty","Procurement Status","Avg Line Amount","Weighted Avg Unit Price","Max Unit Cost Range","Price Variance",...(canManageProcurement()?["Actions"]:[])],list.map(g=>{
       const range=g.min==null?"—":g.min===g.max?money(g.min):money(g.min)+" – "+money(g.max),canUpdate=g.records.some(eligible)&&!procBusy&&!writeStale;
-      return `<tr>${canManageProcurement()?`<td class="select-col">${g.records.some(eligible)?`<input type="checkbox" data-select-group="${esc(g.key)}" aria-label="Select matching open order lines for ${esc(g.name)}" title="Select matching open order lines for ${esc(g.name)}" ${g.records.filter(eligible).every(r=>selected.has(r.id))?"checked":""} ${procBusy||writeStale?"disabled":""}>`:"—"}</td>`:""}<td><button class="link-button" type="button" data-group="${esc(g.key)}">${esc(g.name)}</button></td>${cell(num(g.orderCount),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(num(g.pendingQty),"numeric")}${cell(num(g.orderedQty),"numeric")}${cell(num(g.cancelQty),"numeric")}<td title="${esc(g.statusDetail)}">${pill(g.statusLabel)}</td>${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}${canManageProcurement()?`<td><button class="primary" type="button" data-group-update="${esc(g.key)}" ${canUpdate?"":"disabled"}>Update Status</button></td>`:""}</tr>`;
+      return `<tr>${canManageProcurement()?`<td class="select-col">${g.records.some(eligible)?`<input type="checkbox" data-select-group="${esc(g.key)}" aria-label="Select matching open order lines for ${esc(g.name)}" title="Select matching open order lines for ${esc(g.name)}" ${g.records.filter(eligible).every(r=>selected.has(r.id))?"checked":""} ${procBusy||writeStale?"disabled":""}>`:"—"}</td>`:""}<td>${itemSupplierButton(g.supplierRecord)}<div class="item-drilldown"><button class="link-button" type="button" data-group="${esc(g.key)}">View order lines</button></div></td>${cell(g.partNumber)}<td>${supplierLink(g.partLink)}</td><td class="numeric" title="${esc(g.lastPurchaseAt?time(g.lastPurchaseAt):"No recorded purchase price")}">${esc(unitPrice(g.lastPurchasePrice))}</td>${cell(num(g.orderCount),"numeric")}${cell(num(g.lines),"numeric")}${cell(num(g.qty),"numeric")}${cell(num(g.totalBackorders),"numeric")}${cell(num(g.pendingQty),"numeric")}${cell(num(g.orderedQty),"numeric")}${cell(num(g.cancelQty),"numeric")}<td title="${esc(g.statusDetail)}">${pill(g.statusLabel)}</td>${cell(money(g.avgLine),"numeric")}${cell(money(g.avgUnit),"numeric")}${cell(range,g.variance?"numeric variance":"numeric")}${cell(g.variance?"Review (≥10%)":"—",g.variance?"variance":"")}${canManageProcurement()?`<td><button class="primary" type="button" data-group-update="${esc(g.key)}" ${canUpdate?"":"disabled"}>Update Status</button></td>`:""}</tr>`;
     }).join(""),true);
   }
   function render(){
@@ -199,6 +218,7 @@
     $("group-filter").hidden=!groupFilter;$("group-label").textContent=groupFilter?"Item filter: "+groupFilter:"";
     $("view-note").textContent=type==="RETAIL_BACKORDER"?(summary?"Total Back Orders counts outstanding Sales Order + Transfer Order priority quantity once per item. Pending Qty = awaiting manual Procurement acknowledgement; Cancel Qty = Out of Stock, Can't Source or Purchase Price Too High. Covered in House, Solid Keys and Web Order are manual acknowledgements. Red highlights a unit cost range ≥10%. Check items to update all matching open lines, or use Update Status for a specific item and choose its individual lines.":"Change Procurement Status directly in the table, or select lines for a bulk update. Currently Requires Procurement means Current Item Status = Out of Stock - Procurement. Awaiting Procurement Acknowledgement means Procurement Status = Pending Procurement Review, regardless of Current Item Status. Don't Order If Above = Amount × 55%; Max Unit Cost divides by quantity."):"Archived order records are read-only. Click a column header to sort; open an issue to edit or see its permanent history.";
     if(!canManageProcurement())$("view-note").textContent="Read-only access. Filter and sort orders, review issue history, and open NetSuite or Internal links. Procurement updates require editing permission.";
+    $("view-note").textContent+=" Click an item to view supplier details. Last Purchase Unit Price is the most recently recorded USD unit price across the item's back-order history.";
     $("table").innerHTML=display.length?(summary?summaryTable(slice):lineTable(slice)):empty("No records match the selected filters.");
     $("row-count").textContent=`${num(display.length)} ${summary?"items":"records"} · Page ${page} of ${pages}`;$("prev").disabled=page<=1;$("next").disabled=page>=pages;updateSelectionBar(list,slice);
   }
@@ -381,10 +401,64 @@
     }
   }
   function selectedMatching(){return filterRows().filter(r=>eligible(r)&&selected.has(r.id));}
+
+  function openSupplier(id){
+    if(type!=="RETAIL_BACKORDER"||procBusy||supplierSaving||writeStale)return;
+    const r=rows.find(x=>x.id===id&&x.issue_type==="RETAIL_BACKORDER");if(!r)return;
+    supplierEditing=r;
+    const editable=canManageProcurement()&&!!r.master_item_id;
+    $("supplier-title").textContent=r.item_name||"Item sourcing details";
+    $("supplier-part").value=r.transponder_island_part_number||"";
+    $("supplier-url").value=r.transponder_island_link||"";
+    $("supplier-part").disabled=!editable;$("supplier-url").disabled=!editable;$("supplier-save").hidden=!editable;
+    $("supplier-save").disabled=!editable;
+    $("supplier-current-link").innerHTML=supplierLink(r.transponder_island_link);
+    $("supplier-last-price").textContent=unitPrice(r.last_purchase_unit_price)+(r.last_purchase_price_at?" · "+time(r.last_purchase_price_at):"");
+    $("supplier-note").textContent=!r.master_item_id?"This record is not linked to a master item. Supplier details cannot be saved until it is linked.":editable?"These fields are saved on the master item and shared with every back order for this SKU.":"Read-only access.";
+    message("","info","supplier-error");$("supplier-dialog").showModal();
+  }
+  async function saveSupplier(){
+    const r=supplierEditing;if(!r?.master_item_id||!canManageProcurement()||supplierSaving||writeStale)return;
+    const part=$("supplier-part").value.trim(),url=$("supplier-url").value.trim();
+    if(part.length>250){fail(Error("Part number must be 250 characters or fewer."),"supplier-error");return;}
+    if(url&&!supplierUrl(url)){fail(Error("Enter a valid HTTP or HTTPS product link."),"supplier-error");return;}
+    supplierSaving=true;$("supplier-save").disabled=true;$("supplier-close").disabled=true;message("","info","supplier-error");
+    try{
+      const result=await rpc("update_order_resolution_item_supplier",{p_issue_id:r.id,p_part_number:part||null,p_link:url||null,p_expected_part_number:r.transponder_island_part_number??null,p_expected_link:r.transponder_island_link??null});
+      if(!result?.success)throw Error("Supplier update was not confirmed.");
+      $("supplier-dialog").close();
+      message("Item sourcing details saved.","success");
+      try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Details saved, but refreshing failed. Refresh before editing again: "+error.message));}
+    }catch(error){fail(error,"supplier-error");}
+    finally{supplierSaving=false;$("supplier-save").disabled=false;$("supplier-close").disabled=false;}
+  }
+  function bulkPriceGroups(list){
+    const groups=new Map();
+    for(const r of list){
+      const key=priceGroupKey(r);
+      if(!groups.has(key))groups.set(key,{key,name:r.item_name||r.document_number||"Unidentified item",count:0,last:r.last_purchase_unit_price});
+      groups.get(key).count++;
+    }
+    return [...groups.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  }
+  function bulkPricesValid(list){
+    return $("bulk-status").value!=="Ordered"||bulkPriceGroups(list).every(g=>validPrice(bulkPrices.get(g.key)));
+  }
+  function updateBulkApply(){
+    const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));
+    $("bulk-apply").disabled=procBusy||writeStale||chosen.length<1||chosen.length>500||!$("bulk-status").value||!bulkPricesValid(chosen);
+  }
+  function renderBulkPrices(list){
+    const show=$("bulk-status").value==="Ordered";
+    $("bulk-prices-wrap").hidden=!show;
+    if(!show){$("bulk-prices").innerHTML="";return;}
+    const groups=bulkPriceGroups(list);
+    $("bulk-prices").innerHTML=groups.map(g=>`<div class="field"><label>${esc(g.name)} · ${num(g.count)} line(s)</label><input type="number" min="0" max="9999999999.9999" step="0.0001" inputmode="decimal" data-bulk-price="${esc(g.key)}" aria-label="USD purchase unit price for ${esc(g.name)}" placeholder="Unit price in USD" value="${esc(bulkPrices.get(g.key)??"")}" ${procBusy?"disabled":""}><span class="muted">Last recorded: ${esc(unitPrice(g.last))}</span></div>`).join("")||empty("Select at least one line.");
+  }
   function openBulk(candidates,title,preselect=false,presetStatus=""){
     if(!canManageProcurement()||procBusy||writeStale||$("bulk-dialog").open)return;
     bulkCandidates=candidates.filter(eligible);if(!bulkCandidates.length)return;
-    bulkChosen.clear();if(preselect)bulkCandidates.forEach(r=>bulkChosen.add(r.id));
+    bulkChosen.clear();bulkPrices.clear();if(preselect)bulkCandidates.forEach(r=>bulkChosen.add(r.id));
     $("bulk-title").textContent=title;$("bulk-scope").textContent=selectionText(bulkCandidates)+" matching open records. Only checked lines are affected.";
     $("bulk-status").innerHTML=option("","Choose Procurement Status...")+definitions.RETAIL_BACKORDER.statuses.map(s=>option(s)).join("");$("bulk-status").value=definitions.RETAIL_BACKORDER.statuses.includes(presetStatus)?presetStatus:"";
     $("bulk-po").value="";$("bulk-comment").value="";message("","info","bulk-error");renderBulk();$("bulk-dialog").showModal();
@@ -394,7 +468,7 @@
     const chosen=bulkCandidates.filter(r=>bulkChosen.has(r.id)),stats=selectionStats(chosen);
     $("bulk-dialog-count").textContent=selectionText(chosen)+` selected out of ${num(bulkCandidates.length)} matching lines${chosen.length>500?" (maximum 500 per batch)":""}`;
     $("bulk-dialog-mixed").hidden=!stats.mixed;
-    $("bulk-apply").disabled=procBusy||writeStale||bulkChosen.size<1||bulkChosen.size>500||!$("bulk-status").value;
+    renderBulkPrices(chosen);updateBulkApply();
     $("bulk-select-all").disabled=procBusy||bulkChosen.size===bulkCandidates.length;$("bulk-select-none").disabled=procBusy||bulkChosen.size===0;
     $("bulk-status").disabled=procBusy;$("bulk-po").disabled=procBusy;$("bulk-comment").disabled=procBusy;$("bulk-close").disabled=procBusy;
   }
@@ -402,10 +476,11 @@
     if(!canManageProcurement()||procBusy||writeStale||!$("bulk-status").value)return;
     const list=bulkCandidates.filter(r=>bulkChosen.has(r.id)&&eligible(r));if(!list.length||list.length>500)return;
     const status=$("bulk-status").value,po=$("bulk-po").value.trim()||null,comment=$("bulk-comment").value.trim()||null;
+    if(!bulkPricesValid(list)){fail(Error("Enter a valid USD purchase unit price for each selected item."),"bulk-error");return;}
     if(!window.confirm(`Apply "${status}" to ${selectionText(list)}?${selectionStats(list).mixed?"\nSelected lines currently have mixed Procurement statuses.":""}`))return;
     procBusy=true;renderBulk();render();message("","info","bulk-error");
     try{
-      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at})),p_status:status,p_po_number:po,p_comment:comment});
+      const result=await rpc("bulk_update_order_resolution_procurement",{p_lines:list.map(r=>({id:r.id,updated_at:r.updated_at,...(status==="Ordered"?{purchase_unit_price:String(bulkPrices.get(priceGroupKey(r))).trim()}:{})})),p_status:status,p_po_number:po,p_comment:comment});
       $("bulk-dialog").close();list.forEach(r=>selected.delete(r.id));bulkChosen.clear();
       message(`${num(result.updated_count)} Procurement line(s) updated. ${num(result.sales_order_status_updated_count)} Sales Order item status(es) synchronized.`,"success");
       try{await load(hasHistory||wantsHistory());}catch(error){writeStale=true;fail(Error("Updates saved, but refreshing failed. Click Refresh before making further changes: "+error.message));}
@@ -414,6 +489,7 @@
   }
   async function quickUpdate(id,status){
     const r=rows.find(x=>x.id===id);if(!r||!eligible(r)||procBusy||writeStale||r.issue_status===status||!definitions.RETAIL_BACKORDER.statuses.includes(status))return;
+    if(status==="Ordered"){render();openBulk([r],"Mark Ordered · "+r.item_name,true,"Ordered");return;}
     procBusy=true;render();message("Saving Procurement status...");
     try{
       const result=await rpc("update_order_resolution_issue",{p_issue_id:id,p_patch:{issue_status:status,expected_updated_at:r.updated_at},p_comment:null});
@@ -430,7 +506,7 @@
   function buildFields(r){
     let html=field("edit-status",r.issue_type==="RETAIL_BACKORDER"?"Procurement Status":"Issue Status",select("edit-status",definitions[r.issue_type].statuses.map(s=>[s,s]),r.issue_status));
     if(r.issue_type==="RETAIL_BACKORDER"){
-      html+=field("edit-po","PO Number",input("edit-po",r.po_number))+field("edit-eta","Expected Receipt Date",input("edit-eta",r.expected_receipt_date,"date"))+field("edit-proc","Procurement Comments",textarea("edit-proc",r.procurement_comments),true);
+      html+=`<div class="field" id="edit-price-wrap" ${r.issue_status==="Ordered"?"":"hidden"}><label for="edit-price">Purchase Unit Price (USD)</label><input id="edit-price" type="number" min="0" max="9999999999.9999" step="0.0001" inputmode="decimal" value="${esc(r.issue_status==="Ordered"?r.purchase_unit_price??"":"")}" placeholder="Enter price per unit"><span class="muted">Required when marking Ordered. Existing historical orders may be priced later.</span></div>`+field("edit-po","PO Number",input("edit-po",r.po_number))+field("edit-eta","Expected Receipt Date",input("edit-eta",r.expected_receipt_date,"date"))+field("edit-proc","Procurement Comments",textarea("edit-proc",r.procurement_comments),true);
       html+='<div class="full badge-note">Procurement decisions update the Sales Order item status only while the line is in a Procurement status. Existing ready-to-pick, production and other statuses are not overwritten.</div>';
     }else if(r.issue_type==="CS_OUT_OF_STOCK"){
       html+=`<div class="field full"><label for="sub-search">Substitute Item</label><div class="row"><strong id="sub-selected">${esc(substituteName||"No substitute available")}</strong><button id="sub-clear" class="secondary" type="button">No substitute available</button></div><div class="inline-search"><input id="sub-search" type="search" placeholder="Search all Task Tracker items"><button id="sub-find" type="button" class="secondary">Search</button></div><select id="sub-results" aria-label="Matching substitute items" hidden></select><div class="muted" id="sub-note">Search by item name, then select a result.</div></div>`;
@@ -439,6 +515,7 @@
       html+=field("edit-assignee","Assigned To",select("edit-assignee",[["","Unassigned"],...assignees.filter(a=>a.issue_type===r.issue_type).map(a=>[a.code,a.label])],r.assigned_to||""));
     }
     $("edit-fields").innerHTML=html;
+    if(r.issue_type==="RETAIL_BACKORDER")$("edit-status").addEventListener("change",()=>{$("edit-price-wrap").hidden=$("edit-status").value!=="Ordered";});
     if(r.issue_type==="CS_OUT_OF_STOCK"){
       $("sub-find").addEventListener("click",()=>searchSubstitutes().catch(e=>fail(e,"issue-error")));
       $("sub-search").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("sub-find").click();}});
@@ -448,7 +525,7 @@
     $("edit-fields").querySelectorAll("input,textarea,button,select").forEach(e=>{e.disabled=!canEdit(r);});
   }
   function changeSummary(c){
-    const pairs=[["previous_status","new_status","Status"],["previous_assignee","new_assignee","Assignment"],["previous_substitute","new_substitute","Substitute"],["previous_procurement_comments","procurement_comments","Procurement comments"],["previous_manufacturing_comments","manufacturing_comments","Manufacturing comments"],["previous_customer_service_comments","customer_service_comments","Customer Service comments"],["previous_po_number","po_number","PO Number"],["previous_expected_receipt_date","expected_receipt_date","Expected Receipt"]];
+    const pairs=[["previous_status","new_status","Status"],["previous_assignee","new_assignee","Assignment"],["previous_substitute","new_substitute","Substitute"],["previous_procurement_comments","procurement_comments","Procurement comments"],["previous_manufacturing_comments","manufacturing_comments","Manufacturing comments"],["previous_customer_service_comments","customer_service_comments","Customer Service comments"],["previous_po_number","po_number","PO Number"],["previous_expected_receipt_date","expected_receipt_date","Expected Receipt"],["previous_purchase_unit_price","purchase_unit_price","Purchase unit price (USD)"],["previous_transponder_island_part_number","transponder_island_part_number","Transponder Island part number"],["previous_transponder_island_link","transponder_island_link","Transponder Island link"]];
     return pairs.filter(([a,b])=>Object.prototype.hasOwnProperty.call(c,a)&&c[a]!==c[b]).map(([a,b,label])=>label+": "+fmt(c[a])+" → "+fmt(c[b])).concat(c.order_status?["NetSuite order status: "+c.order_status]:[],c.sales_order_status_updated?["Sales Order item status synchronized."]:[]);
   }
   async function openIssue(id){
@@ -470,6 +547,7 @@
       if(editing?.id!==id||!$("issue-dialog").open)return;
       $("issue-history").innerHTML=events?.length?events.map(e=>{
         const changes=changeSummary(e.changes||{});
+        if(e.event_type==="PURCHASE_PRICE_RECORDED"){const c=e.changes||{};changes.unshift("Recorded "+unitPrice(c.purchase_unit_price)+" per unit"+(c.quantity!=null?" · "+num(c.quantity)+" order units":"")+(c.po_number?" · PO "+c.po_number:""));}
         return `<div class="event"><div class="row"><strong>${esc(String(e.event_type||"Update").replaceAll("_"," "))}</strong><span class="meta">${esc(time(e.occurred_at))}</span></div><div class="meta">${esc(e.actor_name||"System")}</div>${e.comment_text?`<p>${esc(e.comment_text)}</p>`:""}${changes.map(c=>`<p>${esc(c)}</p>`).join("")}</div>`;
       }).join(""):empty("No history recorded.");
     }catch(error){if(editing?.id===id)$("issue-history").innerHTML=empty(error.message);}
@@ -488,8 +566,13 @@
   }
   async function saveIssue(){
     const r=editing;if(!canEdit(r)||saving||procBusy||writeStale)return;
-    saving=true;$("save-issue").disabled=true;$("close-issue").disabled=true;message("","info","issue-error");
     const patch={expected_updated_at:r.updated_at,issue_status:$("edit-status").value};
+    if(r.issue_type==="RETAIL_BACKORDER"&&patch.issue_status==="Ordered"){
+      const price=$("edit-price").value.trim();
+      if((r.issue_status!=="Ordered"||price)&&!validPrice(price)){fail(Error("Enter a valid USD purchase unit price."),"issue-error");return;}
+      if(price)patch.purchase_unit_price=price;
+    }
+    saving=true;$("save-issue").disabled=true;$("close-issue").disabled=true;message("","info","issue-error");
     if(r.issue_type==="RETAIL_BACKORDER"){patch.procurement_comments=$("edit-proc").value;patch.po_number=$("edit-po").value;patch.expected_receipt_date=$("edit-eta").value||null;}
     else if(r.issue_type==="CS_OUT_OF_STOCK"){patch.substitute_item_id=substituteId;patch.manufacturing_comments=$("edit-mfg").value;patch.customer_service_comments=$("edit-cs").value;}
     else patch.assigned_to=$("edit-assignee").value||null;
@@ -577,6 +660,7 @@
   $("table").addEventListener("click",e=>{
     const b=e.target.closest("button");if(!b)return;
     if(b.dataset.sort!==undefined){changeSort(b.dataset.sort);return;}
+    if(b.dataset.supplierIssue!==undefined){openSupplier(b.dataset.supplierIssue);return;}
     if(b.dataset.open){openIssue(b.dataset.open).catch(fail);return;}
     if(b.dataset.groupUpdate!==undefined){const g=summarize(filterRows()).find(x=>x.key===b.dataset.groupUpdate);if(g)openBulk(g.records,"Update Procurement Status · "+g.name);return;}
     if(b.dataset.group!==undefined){groupFilter=b.dataset.group;view="line";page=1;render();}
@@ -600,11 +684,16 @@
   $("bulk-open").addEventListener("click",()=>openBulk(selectedMatching(),"Update Selected Procurement Lines",true,$("bulk-quick-status").value));
   $("bulk-close").addEventListener("click",()=>{if(!procBusy)$("bulk-dialog").close();});
   $("bulk-dialog").addEventListener("cancel",e=>{if(procBusy)e.preventDefault();});
-  $("bulk-dialog").addEventListener("close",()=>{if(!procBusy){bulkCandidates=[];bulkChosen.clear();}});
+  $("bulk-dialog").addEventListener("close",()=>{if(!procBusy){bulkCandidates=[];bulkChosen.clear();bulkPrices.clear();}});
   $("bulk-select-all").addEventListener("click",()=>{if(!procBusy){bulkCandidates.forEach(r=>bulkChosen.add(r.id));renderBulk();}});
   $("bulk-select-none").addEventListener("click",()=>{if(!procBusy){bulkChosen.clear();renderBulk();}});
   $("bulk-lines").addEventListener("change",e=>{if(procBusy||e.target.dataset.bulkLine===undefined)return;const id=e.target.dataset.bulkLine;if(e.target.checked)bulkChosen.add(id);else bulkChosen.delete(id);renderBulk();});
+  $("bulk-prices").addEventListener("input",e=>{if(!procBusy&&e.target.dataset.bulkPrice!==undefined){bulkPrices.set(e.target.dataset.bulkPrice,e.target.value);updateBulkApply();}});
   $("bulk-status").addEventListener("change",renderBulk);
+  $("supplier-close").addEventListener("click",()=>{if(!supplierSaving)$("supplier-dialog").close();});
+  $("supplier-dialog").addEventListener("cancel",e=>{if(supplierSaving)e.preventDefault();});
+  $("supplier-dialog").addEventListener("close",()=>{supplierEditing=null;});
+  $("supplier-save").addEventListener("click",()=>saveSupplier().catch(e=>fail(e,"supplier-error")));
   $("bulk-apply").addEventListener("click",()=>applyBulk().catch(e=>fail(e,"bulk-error")));
   $("close-issue").addEventListener("click",()=>{if(!saving)$("issue-dialog").close();});
   $("issue-dialog").addEventListener("cancel",e=>{if(saving)e.preventDefault();});
