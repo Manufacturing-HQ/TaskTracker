@@ -42,6 +42,7 @@
     "Item Type",
     "Inventory Planning Role",
     "Item Category",
+    "Component Type",
     "Preferred Stock Level",
     "Usage Classification",
     "Make",
@@ -191,7 +192,7 @@
       "item cycle time":"item_cycle_time_minutes", "item cycle time minutes":"item_cycle_time_minutes",
       "status":"is_active", "active":"is_active", "active status":"is_active", "task tracker status":"is_active",
       "item type":"item_type", "inventory planning role":"inventory_planning_role",
-      "item category":"item_category", "preferred stock level":"preferred_stock_level", "preferred stock":"preferred_stock_level",
+      "item category":"item_category", "component type":"component_type", "componenttype":"component_type", "preferred stock level":"preferred_stock_level", "preferred stock":"preferred_stock_level",
       "usage classification":"usage_classification", "usage class":"usage_classification",
       "item status":"item_status", "build notes":"build_notes",
       "productive task allowed":"allow_productive_task", "allow productive task":"allow_productive_task",
@@ -345,7 +346,7 @@
       <div class="ops-note"><strong>Item Master Import.</strong> Internal ID is the permanent matching key. Existing Items are updated. New Items require Item Name and Item Type. New Assembly Items default to Productive Task Allowed and Demand Planning Included; new Inventory Items are blocked from both. Blank cells leave existing values unchanged. Use <strong>CLEAR</strong> to erase a nullable field.</div>
       <div class="ops-note">Supported headers: Item, Internal ID, Item Type, Inventory Planning Role, Item Category, Preferred Stock Level, Usage Classification, Make, SKU Group, WO Department, Build Type, Operation, Cycle Time, Item Status, Build Notes, Productive Task Allowed, Demand Planning Included, Status.</div>
       <div class="ops-toolbar"><button id="ops-import-template" class="ghost" type="button">Download Import Template</button><input id="ops-import-file" type="file" accept=".csv,text/csv"><button id="ops-import-preview-btn" class="ghost" type="button">Preview Import</button><button id="ops-import-apply" class="primary" type="button" disabled>Apply Ready Rows</button></div>
-      <div id="ops-import-summary" class="ops-note">Download the template or choose a CSV file to begin.</div><div id="ops-import-table" class="ops-table-wrap"></div>`;
+      <div class="ops-note">To update Component Type on existing items, include Internal ID and Component Type. Blank cells preserve the existing value; enter CLEAR to remove it.</div><div id="ops-import-summary" class="ops-note">Download the template or choose a CSV file to begin.</div><div id="ops-import-table" class="ops-table-wrap"></div>`;
     document.getElementById("ops-import-template").addEventListener("click",downloadImportTemplate);
     document.getElementById("ops-import-file").addEventListener("change",readImportFile);
     document.getElementById("ops-import-preview-btn").addEventListener("click",previewImport);
