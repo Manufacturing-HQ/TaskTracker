@@ -37,6 +37,7 @@
   return `<table><thead><tr>${headers.map(h=>typeof h==="string"?`<th>${h}</th>`:`<th aria-sort="${sort.key===h.key?(sort.dir===1?"ascending":"descending"):"none"}"><button class="sort" type="button" data-sort="${esc(h.key)}" data-sort-kind="${kind}">${esc(h.label)}${sort.key===h.key?(sort.dir===1?" ↑":" ↓"):""}</button></th>`).join("")}</tr></thead><tbody>${body}</tbody></table>`;
  }
  const h=(key,label)=>({key,label});
+ const demandColumns=[h("item_name","Item"),h("preferred_stock_level","Preferred Stock"),h("on_hand","On Hand"),h("available","Available"),h("pending_pick","Pending Pick"),h("picked","Picked"),h("qa","QA"),h("ready","Ready to Ship"),h("at_vivid","At Vivid"),h("receipt_buffer","Recent Receipts*"),h("remaining_need","Remaining Need"),h("max_build","Max Build"),h("priority_backorders","Priority Back Orders"),h("case_quantity","Case Qty")];
  function demandRows(){
   const q=$("demand-search").value.trim().toLowerCase(),filter=$("demand-filter").value;
   return (workspace?.items||[]).filter(r=>{
@@ -49,14 +50,43 @@
  }
  function eligible(r){return r.eligible&&r.bom_valid&&!r.on_hold;}
  function demandFlags(r){return [!r.eligible?"Excluded":"",!r.bom_valid?"BOM needs correction":"",r.on_hold?"Confirmed hold":"",r.regular_planner?"Also in regular planner":"",r.preferred_stock_level==null?"No preferred stock":""].filter(Boolean).join(" · ");}
+
+ function csvCell(value){
+  let v=value==null?"":String(value);
+  // Treat potentially executable spreadsheet formulas in text fields as text.
+  if(typeof value==="string"&&(/^[\t\r\n]/.test(v)||/^[\s\uFEFF]*[=+\-@]/.test(v)))v="'"+v;
+  return '"'+v.replace(/"/g,'""')+'"';
+ }
+ function demandCsv(rows){
+  const headings=[...demandColumns.map(c=>c.label.replace(/\*$/,"")),"Notes"];
+  const data=rows.map(r=>[...demandColumns.map(c=>r[c.key]),demandFlags(r)]);
+  return [headings,...data].map(row=>row.map(csvCell).join(",")).join("\r\n")+"\r\n";
+ }
+ function exportDemandCsv(){
+  if(!workspace||!can("view")||busy||stale)return;
+  const rows=sorted(demandRows(),demandSort);
+  if(!rows.length)return;
+  let url,link;
+  try{
+   const blob=new Blob(["\uFEFF",demandCsv(rows)],{type:"text/csv;charset=utf-8"});
+   url=URL.createObjectURL(blob);
+   link=document.createElement("a");
+   link.href=url;link.download="external-manufacturing-demand-"+new Date().toISOString().slice(0,10)+".csv";
+   link.hidden=true;document.body.appendChild(link);link.click();
+   say(`${fmt(rows.length)} dashboard rows exported.`,"success");
+  }catch(e){error(e);}
+  finally{link?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ }
+
  function renderDemand(){
   const rows=sorted(demandRows(),demandSort),shown=rows.filter(eligible);
   const all=workspace.items.filter(r=>eligible(r)&&selected.has(r.item_id));
   $("generate").disabled=busy||stale||!can("create");
   $("generate").hidden=!can("create");$("select-all").hidden=!can("create");$("clear-selection").hidden=!can("create");
+  $("export-demand-csv").disabled=busy||stale||!can("view")||!rows.length;
   $("select-all").disabled=busy||stale||!shown.length;$("clear-selection").disabled=!all.length;
   $("selection-count").textContent=`${fmt(rows.length)} items shown · ${fmt(all.length)} selected`;
-  const hdr=[...(can("create")?["Select"]:[]),h("item_name","Item"),h("preferred_stock_level","Preferred Stock"),h("on_hand","On Hand"),h("available","Available"),h("pending_pick","Pending Pick"),h("picked","Picked"),h("qa","QA"),h("ready","Ready to Ship"),h("at_vivid","At Vivid"),h("receipt_buffer","Recent Receipts*"),h("remaining_need","Remaining Need"),h("max_build","Max Build"),h("priority_backorders","Priority Back Orders"),h("case_quantity","Case Qty"),"Notes"];
+  const hdr=[...(can("create")?["Select"]:[]),...demandColumns,"Notes"];
   $("demand-table").innerHTML=rows.length?table(hdr,rows.map(r=>`<tr>${can("create")?`<td class="center"><input type="checkbox" data-select-item="${esc(r.item_id)}" aria-label="Select ${esc(r.item_name)}" ${selected.has(r.item_id)?"checked":""} ${!eligible(r)||busy||stale?"disabled":""}></td>`:""}<td><button type="button" class="link" data-item="${esc(r.item_id)}">${esc(r.item_name)}</button></td>${numCell(r.preferred_stock_level)}${numCell(r.on_hand)}${numCell(r.available)}${numCell(r.pending_pick)}${numCell(r.picked)}${numCell(r.qa)}${numCell(r.ready)}${numCell(r.at_vivid)}${numCell(r.receipt_buffer)}<td class="numeric ${n(r.remaining_need)>0?"need":""}">${fmt(r.remaining_need)}</td>${numCell(r.max_build)}${numCell(r.priority_backorders)}${numCell(r.case_quantity)}<td class="notes">${esc(demandFlags(r)||"—")}</td></tr>`).join(""),"demand"):empty("No matching items.");
   $("demand-note").textContent="On Hand totals are from HQ - Production. Remaining Need = preferred stock minus on hand, all open packaging stages and recent receipts (minimum zero). Available and Max Build are advisory; component Max Build excludes priority bins and unpicked reservations. *Recent receipts not already included in the imported inventory snapshot are counted until the next refresh.";
  }
@@ -383,7 +413,7 @@
  function assemblyDetails(lines){return lines.map(l=>`<details><summary>${esc(l.item_name)} · ${fmt(l.quantity)} units · ${fmt(l.case_quantity)} per case</summary>${l.instructions?`<p class="pre">${esc(l.instructions)}</p>`:""}<div class="table-wrap compact"><table><thead><tr><th>BOM Component</th><th>Qty / Assembly</th><th>Required Qty</th></tr></thead><tbody>${l.components.map(c=>`<tr><td>${esc(c.component_name)}${c.is_custom_component?'<div class="sub">Added component</div>':c.required_quantity_override!=null?'<div class="sub">Custom total</div>':""}</td>${numCell(c.is_custom_component?null:c.qty_per_assembly)}${numCell(c.required_quantity)}</tr>`).join("")}</tbody></table></div></details>`).join("");}
  function pickTable(d,edit,verify){
  const picks=d.picks.filter(p=>physicalRequired(p)>0),excluded=d.picks.filter(p=>n(p.at_vivid_quantity)>0);
- return `<div class="table-wrap compact"><table><thead><tr>${verify?"<th>Verified</th>":""}<th>Component</th><th>Component Type</th><th>Qty to Pick</th><th>Available*</th><th>Bin Suggestions*</th><th>Picked Qty</th>${edit?"<th>Confirm Pick</th>":""}</tr></thead><tbody>${picks.map(p=>`<tr data-pick-row="${esc(p.id)}">${verify?`<td class="center"><input type="checkbox" data-verify="${esc(p.id)}" aria-label="Verify ${esc(p.component_name)}"></td>`:""}${cell(p.component_name)}${cell(p.component_type||"Unclassified")}${numCell(physicalRequired(p))}${numCell(p.available)}<td class="wrap bins">${p.bins.slice(0,5).map(b=>`${esc(b.bin||"No bin")} (${fmt(b.available)})`).join("<br>")||"—"}</td><td>${edit?qtyInput(p.picked_quantity,`data-picked="${esc(p.id)}" aria-label="Picked quantity for ${esc(p.component_name)}"`):fmt(p.picked_quantity)}</td>${edit?`<td><button type="button" class="secondary small" data-confirm-pick="${esc(p.id)}">Confirm Full Pick</button></td>`:""}</tr>`).join("")||'<tr><td colspan="8">No physical components included in this pick.</td></tr>'}</tbody></table></div>${excluded.length?`<details><summary>Excluded from physical pick (${excluded.length} components)</summary>${excluded.map(p=>`<div>${esc(p.component_name)} — ${fmt(p.at_vivid_quantity)}</div>`).join("")}</details>`:""}<p class="muted small-text">*Latest imported inventory. Component exclusions are set by the request creator, not the picker.</p>`;
+ return `<div class="table-wrap compact"><table><thead><tr>${verify?"<th>Verified</th>":""}<th>Component</th><th>Component Type</th><th>Qty to Pick</th><th>Available*</th><th>Bin Suggestions*</th><th>Picked Qty</th>${edit?"<th>Confirm Pick</th>":""}</tr></thead><tbody>${picks.map(p=>`<tr data-pick-row="${esc(p.id)}">${verify?`<td class="center"><input type="checkbox" data-verify="${esc(p.id)}" aria-label="Verify ${esc(p.component_name)}"></td>`:""}${cell(p.component_name)}${cell(p.component_type||"Unclassified")}${numCell(physicalRequired(p))}${numCell(p.available)}<td class="wrap bins">${p.bins.slice(0,5).map(b=>`${esc(b.bin||"No bin")} (${fmt(b.available)})`).join("<br>")||"—"}</td><td>${edit?qtyInput(p.picked_quantity,`data-picked="${esc(p.id)}" aria-label="Picked quantity for ${esc(p.component_name)}"`):fmt(p.picked_quantity)}</td>${edit?`<td><button type="button" class="secondary small" data-confirm-pick="${esc(p.id)}">Confirm Full Pick</button></td>`:""}</tr>`).join("")||`<tr><td colspan="${6+Number(verify)+Number(edit)}">No physical components included in this pick.</td></tr>`}</tbody></table></div>${excluded.length?`<details><summary>Excluded from physical pick (${excluded.length} components)</summary>${excluded.map(p=>`<div>${esc(p.component_name)} — ${fmt(p.at_vivid_quantity)}</div>`).join("")}</details>`:""}<p class="muted small-text">*Latest imported inventory. Component exclusions are set by the request creator, not the picker.</p>`;
 }
  function confirmPick(button){const p=detail?.picks.find(x=>x.id===button.dataset.confirmPick),row=button.closest("[data-pick-row]"),picked=row?.querySelector("[data-picked]");if(!p||!picked||busy||stale)return;picked.value=decText(physicalRequired(p));say("","info","detail-error");}
  function detailButton(action,label,kind="secondary",disabled=false){return `<button type="button" class="${kind}" data-action="${esc(action)}" ${disabled?"disabled":""}>${esc(label)}</button>`;}
@@ -458,7 +488,7 @@
  function printMarkup(d,kind){
   const r=d.request,slip=kind==="slip",id=requestNo(r),when=r.shipped_at||r.qa_at||r.created_at;
   const printablePicks=d.picks.filter(p=>physicalRequired(p)>0);
-  const components=`<table class="print-table"><thead><tr><th>ITEM #</th><th>DESCRIPTION</th>${slip?"<th>ORDER QTY</th><th>SHIP QTY</th>":"<th>TO PICK</th><th>PICKED QTY</th><th>BIN SUGGESTIONS</th>"}</tr></thead><tbody>${printablePicks.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${esc(p.component_type||p.description)}</td>${slip?`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td>`:`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td><td>${p.bins.slice(0,5).map(b=>esc(b.bin||"No bin")).join(", ")}</td>`}</tr>`).join("")||'<tr><td colspan="4">No physical components included in this shipment.</td></tr>'}</tbody></table>`;
+  const components=`<table class="print-table"><thead><tr><th>ITEM #</th><th>DESCRIPTION</th>${slip?"<th>ORDER QTY</th><th>SHIP QTY</th>":"<th>TO PICK</th><th>PICKED QTY</th><th>BIN SUGGESTIONS</th>"}</tr></thead><tbody>${printablePicks.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${esc(p.component_type||p.description)}</td>${slip?`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td>`:`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td><td>${p.bins.slice(0,5).map(b=>esc(b.bin||"No bin")).join(", ")}</td>`}</tr>`).join("")||`<tr><td colspan="${slip?4:5}">No physical components included in this shipment.</td></tr>`}</tbody></table>`;
   const vendorStock=d.picks.filter(p=>n(p.at_vivid_quantity)>0);
   const vendorSummary=!slip&&vendorStock.length?`<h2>Components excluded from physical shipment</h2><table class="print-table"><thead><tr><th>COMPONENT</th><th>TOTAL REQUIRED</th><th>EXCLUDED</th><th>TO SHIP</th></tr></thead><tbody>${vendorStock.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${fmt(p.required_quantity)}</td><td>${fmt(p.at_vivid_quantity)}</td><td>${fmt(physicalRequired(p))}</td></tr>`).join("")}</tbody></table>`:"";
   const printableByComponent=new Map(printablePicks.map(p=>[p.component_item_id,p]));
@@ -508,6 +538,7 @@
  $("demand-table").addEventListener("change",e=>{const id=e.target.dataset.selectItem;if(id===undefined||busy||stale)return;const r=workspace.items.find(x=>x.item_id===id);if(!r||!eligible(r))return;if(e.target.checked)selected.add(id);else selected.delete(id);renderDemand();});
  $("demand-table").addEventListener("click",e=>{const b=e.target.closest("[data-sort],[data-item]");if(!b)return;if(b.dataset.sort!==undefined)changeSort("demand",b.dataset.sort);else openItem(b.dataset.item);});
  $("select-all").addEventListener("click",()=>{if(!can("create")||busy||stale)return;demandRows().filter(eligible).forEach(r=>selected.add(r.item_id));renderDemand();});
+ $("export-demand-csv").addEventListener("click",exportDemandCsv);
  $("clear-selection").addEventListener("click",()=>{selected.clear();renderDemand();});$("generate").addEventListener("click",createDraft);
  $("queue-search").addEventListener("input",renderQueue);
  $("print-priority").addEventListener("click",printPriority);
