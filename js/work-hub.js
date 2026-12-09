@@ -954,6 +954,16 @@
       });
   }
 
+  function projectTaskCreated(value, includeTime = false) {
+    if (!value) return "Not recorded";
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "Not recorded";
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric",
+      ...(includeTime ? { hour: "numeric", minute: "2-digit", timeZoneName: "short" } : {})
+    }).format(date);
+  }
+
   function renderProjectTask(task, updates, access) {
     const taskId = String(task.project_task_id);
     const comments = taskCommentsFor(taskId, updates);
@@ -988,7 +998,7 @@
 
     return `<div class="task-item ${task.status === "COMPLETE" ? "done" : ""}" data-project-task-id="${esc(taskId)}">
       <div class="card-title">${esc(task.description)}</div>
-      <div class="muted" style="font-size:12px;margin-top:5px">${esc(task.assigned_employee_name)}${task.due_date ? ` · Due ${esc(task.due_date)}` : ""}${completedMeta}</div>
+      <div class="muted" style="font-size:12px;margin-top:5px">${esc(task.assigned_employee_name)} · <span class="project-task-created" title="${esc(projectTaskCreated(task.created_at,true))}">Created ${esc(projectTaskCreated(task.created_at))}</span>${task.due_date ? ` · Due ${esc(task.due_date)}` : ""}${completedMeta}</div>
       ${task.link_url ? `<div class="links"><a href="${esc(task.link_url)}" target="_blank" rel="noopener noreferrer">${esc(task.link_text || "Task Link")}</a></div>` : ""}
       <div class="project-actions">${taskActions}</div>
       ${commentsHtml}
@@ -1035,7 +1045,7 @@
       <section class="project-section project-summary-section">
         <div class="section-title"><h2>Project Description</h2>${access.can_edit_project ? '<button id="drawer-edit-project" class="ghost small" type="button">Project Settings</button>' : ""}</div>
         <div class="project-description wh-rich-output">${rich.render(project.description)}</div>
-        <div class="project-meta"><span><strong>Participants:</strong> ${(project.participants || []).map((x) => esc(x.employee_name)).join(", ") || "None"}</span></div>
+        <div class="project-meta"><span><strong>Additional Participants:</strong> ${(project.participants || []).map((x) => esc(x.employee_name)).join(", ") || "None"}</span></div><div class="muted" style="font-size:11px;margin-top:5px">The project owner and creator receive comment notifications automatically (the creator must still have project access).</div>
       </section>
 
       <section class="project-section project-comments-section">
@@ -1151,6 +1161,8 @@
     $("project-task-modal").hidden = false;
     $("project-task-id").value = task?.project_task_id || "";
     $("project-task-modal-title").textContent = task ? "Edit Project Task" : "Add Project Task";
+    $("project-task-created").hidden = !task;
+    $("project-task-created").textContent = task ? "Created: " + projectTaskCreated(task.created_at,true) : "";
     $("delete-project-task").hidden = !task;
     $("project-task-description").value = task?.description || "";
     $("project-task-assignee").innerHTML = optionHtml(projectTaskAssignees(task), task?.assigned_employee_id || bootstrap.viewer.employee_id);
