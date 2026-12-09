@@ -8,7 +8,7 @@
  const dt=v=>v?new Date(v).toLocaleString("en-US",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"numeric",minute:"2-digit"}):"—";
  const date=v=>v?new Date(v).toLocaleDateString("en-US",{timeZone:"America/New_York"}):"—";
  const statuses={PENDING_PICK:"Pending Pick",PICKING:"Picking in Progress",PICKED:"Picked",QA:"QA",READY_TO_SHIP:"Ready to Ship",AT_VIVID:"At Vivid",COMPLETED:"Completed",CANCELLED:"Cancelled"};
- const eventLabels={CREATED:"Request created",COMPONENT_SOURCES_SET:"Component sources confirmed",ASSEMBLIES_UPDATED:"Packing request updated",START_PICK:"Picking started",SAVE_PICK:"Picking progress saved",MARK_PICKED:"Marked picked",START_QA:"QA started",APPROVE_QA:"QA approved",RETURN_PICK:"Returned to picking",SHIP:"Sent to Vivid",RECEIVE:"Receipt recorded",CLOSE_SHORT:"Closed with discrepancy",CANCEL:"Cancelled"};
+ const eventLabels={CREATED:"Request created",COMMENT:"Comment",SET_PO:"PO reference updated",SET_PRIORITY:"Priority quantity updated",COMPONENT_SOURCES_SET:"Component sources confirmed",ASSEMBLIES_UPDATED:"Packing request updated",START_PICK:"Picking started",SAVE_PICK:"Picking progress saved",MARK_PICKED:"Marked picked",START_QA:"QA started",APPROVE_QA:"QA approved",RETURN_PICK:"Returned to picking",SHIP:"Sent to Vivid",RECEIVE:"Receipt recorded",CLOSE_SHORT:"Closed with discrepancy",CANCEL:"Cancelled"};
  let workspace=null,tab="demand",busy=false,stale=false,loadSerial=0,detail=null,detailSerial=0,itemEditing=null,queueView="request",selected=new Set(),drafts=new Map();
  let demandSort={key:"remaining_need",dir:-1},queueSort={key:"created_at",dir:-1};
  const can=k=>workspace?.permissions?.[k]===true;
@@ -73,7 +73,7 @@
   const map=new Map();
   for(const r of list)for(const l of r.lines){
    let x=map.get(l.item_id);if(!x){x={item_name:l.item_name,quantity:0,pending_pick:0,picked:0,qa:0,ready:0,at_vivid:0,received:0,short:0,requests:[]};map.set(l.item_id,x);}
-   x.quantity+=n(l.quantity);x.received+=n(l.received_quantity);x.short+=n(l.short_quantity);
+   x.quantity+=n(l.quantity);x.received+=n(l.received_quantity);x.short+=n(l.short_quantity);x.priority=n(x.priority)+n(l.priority_quantity);
    if(["PENDING_PICK","PICKING"].includes(r.status))x.pending_pick+=n(l.quantity);
    if(r.status==="PICKED")x.picked+=n(l.quantity);if(r.status==="QA")x.qa+=n(l.quantity);if(r.status==="READY_TO_SHIP")x.ready+=n(l.quantity);if(r.status==="AT_VIVID")x.at_vivid+=outstanding(l);
    x.requests.push(r);
@@ -84,13 +84,13 @@
   $("queue-cards").innerHTML=[["PENDING_PICK","Pending Pick",active.filter(r=>["PENDING_PICK","PICKING"].includes(r.status)).length],["PICKED","Picked",active.filter(r=>r.status==="PICKED").length],["QA","QA",active.filter(r=>r.status==="QA").length],["READY_TO_SHIP","Ready to Ship",active.filter(r=>r.status==="READY_TO_SHIP").length],["AT_VIVID","At Vivid",active.filter(r=>r.status==="AT_VIVID").length]].map(([key,label,count])=>`<button class="queue-card ${$("queue-filter").value===key?"active":""}" type="button" data-queue-stage="${key}"><span>${label}</span><strong>${fmt(count)}</strong><small>requests</small></button>`).join("");
   $("queue-count").textContent=`${fmt(rows.length)} matching requests${["history","all"].includes($("queue-filter").value)?" · History includes the latest 300 closed requests.":""}`;
   $("queue-request-view").classList.toggle("active",queueView==="request");$("queue-item-view").classList.toggle("active",queueView==="item");
-  const common=[h("quantity","Requested"),h("pending_pick","Pending Pick"),h("picked","Picked"),h("qa","QA"),h("ready","Ready to Ship"),h("at_vivid","At Vivid"),h("received","Received"),h("short","Short")];
+  const common=[h("quantity","Requested"),h("pending_pick","Pending Pick"),h("picked","Picked"),h("qa","QA"),h("ready","Ready to Ship"),h("at_vivid","At Vivid"),h("priority","Priority Units"),h("received","Received"),h("short","Short")];
   if(queueView==="item"){
    const list=sorted(summaryQueue(rows),queueSort);
-   $("queue-table").innerHTML=list.length?table([h("item_name","Item"),...common,"Requests"],list.map(x=>`<tr>${cell(x.item_name)}${["quantity","pending_pick","picked","qa","ready","at_vivid","received","short"].map(k=>numCell(x[k])).join("")}<td class="wrap">${x.requests.map(r=>`<button class="link request-link" type="button" data-request="${esc(r.id)}">${requestNo(r)}</button>`).join(" ")}</td></tr>`).join(""),"queue"):empty("No matching assembly lines.");
+   $("queue-table").innerHTML=list.length?table([h("item_name","Item"),...common,"Requests"],list.map(x=>`<tr>${cell(x.item_name)}${["quantity","pending_pick","picked","qa","ready","at_vivid","priority","received","short"].map(k=>numCell(x[k])).join("")}<td class="wrap">${x.requests.map(r=>`<button class="link request-link" type="button" data-request="${esc(r.id)}">${requestNo(r)}</button>`).join(" ")}</td></tr>`).join(""),"queue"):empty("No matching assembly lines.");
   }else{
-   const list=sorted(rows.map(r=>({...r,quantity:total(r,"quantity"),pending_pick:stageQty(r,"PENDING_PICK")+stageQty(r,"PICKING"),picked:stageQty(r,"PICKED"),qa:stageQty(r,"QA"),ready:stageQty(r,"READY_TO_SHIP"),at_vivid:stageQty(r,"AT_VIVID"),received:total(r,"received_quantity"),short:total(r,"short_quantity"),days:r.shipped_at?Math.max(0,Math.floor((new Date(r.closed_at||Date.now())-new Date(r.shipped_at))/86400000)):null,item_count:r.lines.length})),queueSort);
-   $("queue-table").innerHTML=list.length?table([h("request_number","Request #"),h("created_at","Created"),h("item_count","SKUs"),...common,h("status","Status"),h("days","Days at Vivid"),"Action"],list.map(r=>`<tr><td><button class="link" type="button" data-request="${esc(r.id)}">${requestNo(r)}</button><div class="sub">${esc(r.created_by_name)}</div></td>${cell(date(r.created_at))}${numCell(r.item_count)}${["quantity","pending_pick","picked","qa","ready","at_vivid","received","short"].map(k=>numCell(r[k])).join("")}<td>${badge(r)}</td>${numCell(r.days)}<td><button type="button" class="secondary small" data-request="${esc(r.id)}">${["PENDING_PICK","PICKING"].includes(r.status)&&can("pick")?"Pick":r.status==="PICKED"||r.status==="QA"?"QA Review":r.status==="READY_TO_SHIP"?"Packing Slip":r.status==="AT_VIVID"&&can("receive")?"Receive":"Details"}</button></td></tr>`).join(""),"queue"):empty("No matching requests.");
+   const list=sorted(rows.map(r=>({...r,quantity:total(r,"quantity"),pending_pick:stageQty(r,"PENDING_PICK")+stageQty(r,"PICKING"),picked:stageQty(r,"PICKED"),qa:stageQty(r,"QA"),ready:stageQty(r,"READY_TO_SHIP"),at_vivid:stageQty(r,"AT_VIVID"),priority:total(r,"priority_quantity"),received:total(r,"received_quantity"),short:total(r,"short_quantity"),days:r.shipped_at?Math.max(0,Math.floor((new Date(r.closed_at||Date.now())-new Date(r.shipped_at))/86400000)):null,item_count:r.lines.length})),queueSort);
+   $("queue-table").innerHTML=list.length?table([h("request_number","Request #"),h("created_at","Created"),h("item_count","SKUs"),...common,h("status","Status"),h("days","Days at Vivid"),"Action"],list.map(r=>`<tr><td><button class="link" type="button" data-request="${esc(r.id)}">${requestNo(r)}</button><div class="sub">${esc(r.created_by_name)}</div></td>${cell(date(r.created_at))}${numCell(r.item_count)}${["quantity","pending_pick","picked","qa","ready","at_vivid","priority","received","short"].map(k=>numCell(r[k])).join("")}<td>${badge(r)}</td>${numCell(r.days)}<td><button type="button" class="secondary small" data-request="${esc(r.id)}">${["PENDING_PICK","PICKING"].includes(r.status)&&can("pick")?"Pick":r.status==="PICKED"||r.status==="QA"?"QA Review":r.status==="READY_TO_SHIP"?"Packing Slip":r.status==="AT_VIVID"&&can("receive")?"Receive":"Details"}</button></td></tr>`).join(""),"queue"):empty("No matching requests.");
   }
  }
  function render(){if(!workspace)return;$("demand-panel").hidden=tab!=="demand";$("queue-panel").hidden=tab!=="queue";document.querySelectorAll("[data-tab]").forEach(b=>{b.classList.toggle("active",b.dataset.tab===tab);b.setAttribute("aria-selected",String(b.dataset.tab===tab));});renderDemand();renderQueue();}
@@ -123,19 +123,19 @@
 
  const editableRequest=r=>r&&["PENDING_PICK","PICKING","PICKED","QA","READY_TO_SHIP"].includes(r.status);
  let editingRequest=null,sourceDraft=new Map(),pickSnapshot=new Map(),originalQuantities=new Map(),entryId=null,entryRow=null,editorLoading=false,editorDirty=false,editorSerial=0,editorInitialIds=[];
- let entryComponents=[],entryMode="total",entryDirty=false,componentSearchSerial=0,componentResults=[];
+ let entryComponents=[],entryMode="total",entryDirty=false,componentSearchSerial=0,componentResults=[],excludedComponents=new Set();
  const dec=v=>Number(Number(v||0).toFixed(12));
  const decText=v=>dec(v).toFixed(12).replace(/\.?0+$/,"")||"0";
  const physicalRequired=p=>Math.max(0,dec(n(p.required_quantity)-n(p.at_vivid_quantity)));
  const editorNumber=v=>String(v??"").trim()===""?"0":String(v).trim();
  const requestOptions=()=>`<option value="">New packing request</option>${workspace.requests.filter(editableRequest).map(r=>`<option value="${esc(r.id)}">${requestNo(r)} · ${esc(statuses[r.status])} · ${fmt(r.lines.length)} items</option>`).join("")}`;
- const defaultDraft=r=>({row:r,quantity:n(r.remaining_need)>0?String(Math.min(1000000,Math.ceil(n(r.remaining_need)))):"",case_quantity:r.case_quantity==null?"":String(r.case_quantity),instructions:r.instructions||""});
+ const defaultDraft=r=>({row:r,quantity:"",case_quantity:"",cases:"",caseManual:false,instructions:r.instructions||""});
  function existingDraft(l){
   const live=workspace.items.find(r=>r.item_id===l.item_id);
   return {row:{item_id:l.item_id,item_name:l.item_name,remaining_need:live?.remaining_need??null,case_quantity:l.case_quantity,bom_fingerprint:null,bom:l.components.map(c=>{
    const liveComponent=live?.bom?.find(b=>b.component_id===c.component_item_id);
-   return {component_id:c.component_item_id,component_name:c.component_name,description:c.description,qty:c.qty_per_assembly,bom_revision:l.bom_revision,available:liveComponent?.available??null,required_quantity_override:c.required_quantity_override==null?null:String(c.required_quantity_override),is_custom_component:!!c.is_custom_component};
-  })},quantity:String(l.quantity),case_quantity:String(l.case_quantity),instructions:l.instructions||""};
+   return {component_id:c.component_item_id,component_name:c.component_name,description:c.description,component_type:c.component_type??liveComponent?.component_type,qty:c.qty_per_assembly,bom_revision:l.bom_revision,stock_available:liveComponent?.stock_available,reserved:liveComponent?.reserved,available:liveComponent?.available??null,required_quantity_override:c.required_quantity_override==null?null:String(c.required_quantity_override),is_custom_component:!!c.is_custom_component};
+  })},quantity:String(l.quantity),case_quantity:String(l.case_quantity),cases:String(Math.floor(n(l.quantity)/n(l.case_quantity))),caseManual:true,instructions:l.instructions||""};
  }
 
  const componentTotal=(b,q)=>b.required_quantity_override==null?dec(n(b.qty)*q):n(b.required_quantity_override);
@@ -146,9 +146,10 @@
  }
  function refreshEntryOptions(){
   const choices=eligibleChoices();
-  $("entry-chooser").hidden=!!entryRow;
   $("entry-form").hidden=!entryRow;
-  $("entry-results").innerHTML=choices.length?choices.map(r=>`<button type="button" class="assembly-choice" data-choose-item="${esc(r.item_id)}">${esc(r.item_name)}${editorInitialIds.includes(r.item_id)?'<span class="sub">Selected from dashboard</span>':""}</button>`).join(""):empty("No matching eligible assemblies.");
+  $("advanced-editor").hidden=!entryRow;
+  $("batch-add-item").innerHTML='<option value="">Select another assembly...</option>'+choices.map(r=>`<option value="${esc(r.item_id)}">${esc(r.item_name)}</option>`).join("");
+  $("batch-add-item").value="";
  }
  function chooseEntry(id){
   componentSearchSerial++;componentResults=[];entryDirty=false;entryMode="total";entryId=id||null;
@@ -215,8 +216,8 @@
   if(!entryValid()||busy||editorLoading||stale)return;
   if(!drafts.has(entryId)&&drafts.size>=100){error(Error("A request may contain at most 100 assemblies."),"create-error");return;}
   const name=entryRow.item_name;
-  drafts.set(entryId,{row:{...entryRow,bom:entryComponents.map(b=>({...b,required_quantity_override:b.required_quantity_override==null?null:String(b.required_quantity_override).trim()}))},quantity:$("entry-qty").value.trim(),case_quantity:$("entry-case").value.trim(),instructions:$("entry-instructions").value});
-  editorDirty=true;setEntry("");renderDraft();say(name+" added to the working request. Save the request when finished.","success","create-error");
+  drafts.set(entryId,{row:{...entryRow,bom:entryComponents.map(b=>({...b,required_quantity_override:b.required_quantity_override==null?null:String(b.required_quantity_override).trim()}))},quantity:$("entry-qty").value.trim(),case_quantity:$("entry-case").value.trim(),cases:String(Math.floor(n($("entry-qty").value)/n($("entry-case").value))),caseManual:true,instructions:$("entry-instructions").value});
+  editorDirty=true;setEntry("");renderDraft();say(name+" updated. Save the request when finished.","success","create-error");
  }
  function editComponent(e){
   const id=e.target.dataset.componentTotal;if(id===undefined||busy||editorLoading||stale)return;
@@ -253,54 +254,68 @@
   [...$("entry-preview").querySelectorAll("[data-component-total]")].find(e=>e.dataset.componentTotal===id)?.focus();
  }
 
+
+ const demandFor=d=>d.row.remaining_need==null?null:Math.max(0,n(d.row.remaining_need)+n(originalQuantities.get(d.row.item_id)));
+ function recalcDraft(d,field,value){
+  d[field]=String(value).trim();
+  if(field==="case_quantity"){d.caseManual=false;d.cases=whole(d.case_quantity)&&demandFor(d)!=null?String(Math.ceil(demandFor(d)/n(d.case_quantity))):"";}
+  if(field==="cases")d.caseManual=true;
+  d.quantity=whole(d.case_quantity)&&whole(d.cases)&&n(d.case_quantity)*n(d.cases)<=1000000?String(n(d.case_quantity)*n(d.cases)):"";
+ }
  function buildSources(){
-  const components=new Map(),warnings=[],errors=[];let valid=drafts.size>0;
-  if(!drafts.size)errors.push("Add at least one assembly. To remove the final item, cancel the unpicked request instead.");
+  const components=new Map(),warnings=[],errors=[],lineIssues=new Map();let valid=drafts.size>0;
+  if(!drafts.size)errors.push("Add at least one assembly. Cancel the request instead of removing its final item.");
   for(const d of drafts.values()){
-   const r=d.row,q=n(d.quantity),c=n(d.case_quantity);
-   if(!whole(d.quantity)||!whole(d.case_quantity)){valid=false;errors.push(`${r.item_name}: enter a total quantity and units per case.`);continue;}
-   const original=n(originalQuantities.get(r.item_id));
-   if(r.remaining_need!=null&&q-original>n(r.remaining_need))warnings.push(`${r.item_name}: added quantity exceeds remaining need.`);
-   if(q%c)warnings.push(`${r.item_name}: ${fmt(q%c)} units in a partial case.`);
-   if(!r.bom.length||r.bom.length>200){valid=false;errors.push(`${r.item_name}: add at least one component (maximum 200).`);continue;}
+   const r=d.row,q=n(d.quantity),c=n(d.case_quantity),issues=[];lineIssues.set(r.item_id,issues);
+   if(!whole(d.quantity)||!whole(d.case_quantity)){valid=false;issues.push("Enter units per case and cases requested.");continue;}
+   if(q%c)warnings.push(`${r.item_name}: ${fmt(q%c)} partial units from a manually edited or existing request.`);
+   if(!r.bom.length||r.bom.length>200){valid=false;issues.push("Invalid BOM.");continue;}
    for(const b of r.bom){
-    if(!validComponent(b)){valid=false;errors.push(`${r.item_name}: invalid total for ${b.component_name}.`);continue;}
+    if(!b.component_id||!validComponent(b)){valid=false;issues.push(`Invalid component: ${b.component_name}`);continue;}
     let x=components.get(b.component_id);
     if(!x){
-     const old=pickSnapshot.get(b.component_id),reservation=editingRequest&&["PENDING_PICK","PICKING"].includes(editingRequest.status)&&old?Math.max(0,physicalRequired(old)-n(old.picked_quantity)):0;
-     x={id:b.component_id,name:b.component_name,required:0,available:b.available==null?null:dec(n(b.available)+reservation),picked:n(old?.picked_quantity),vivid:sourceDraft.has(b.component_id)?sourceDraft.get(b.component_id):String(old?.at_vivid_quantity??0)};
+     const old=pickSnapshot.get(b.component_id);
+     const own=editingRequest&&["PENDING_PICK","PICKING"].includes(editingRequest.status)&&old?Math.max(0,physicalRequired(old)-n(old.picked_quantity)):0;
+     const avail=old?.stock_available!=null?Math.max(0,n(old.stock_available)-n(old.other_reserved)):b.stock_available!=null?Math.max(0,n(b.stock_available)-Math.max(0,n(b.reserved)-own)):b.available==null?null:n(b.available);
+     x={id:b.component_id,name:b.component_name,type:b.component_type??old?.component_type,required:0,available:avail,picked:n(old?.picked_quantity),assemblies:new Set()};
      components.set(b.component_id,x);
-    }else if(x.available==null&&b.available!=null){const old=pickSnapshot.get(b.component_id),reservation=editingRequest&&["PENDING_PICK","PICKING"].includes(editingRequest.status)&&old?Math.max(0,physicalRequired(old)-n(old.picked_quantity)):0;x.available=dec(n(b.available)+reservation);}
-    x.required=dec(x.required+componentTotal(b,q));
+    }
+    x.assemblies.add(r.item_id);x.required=dec(x.required+componentTotal(b,q));
    }
   }
   for(const x of components.values()){
-   const raw=editorNumber(x.vivid);
-   x.toPick=Math.max(0,dec(x.required-n(raw)));x.remaining=Math.max(0,dec(x.toPick-x.picked));
-   if(!pickNumber(raw)||dec(n(raw)+x.picked)>x.required){valid=false;errors.push(`${x.name}: already at Vivid plus recorded picks cannot exceed the total requirement.`);}
-   else if(x.available!=null&&x.remaining>x.available)warnings.push(`${x.name}: ${fmt(dec(x.remaining-x.available))} more units to pick than the current available inventory estimate.`);
+   const excluded=excludedComponents.has(x.id),legacy=sourceDraft.has(x.id)?n(sourceDraft.get(x.id)):0;
+   x.excluded=excluded;x.vivid=excluded?x.required:legacy;
+   x.toPick=Math.max(0,dec(x.required-x.vivid));x.remaining=Math.max(0,dec(x.toPick-x.picked));
+   let issue="";
+   if(x.vivid+x.picked>x.required){issue=`${x.name}: reconcile recorded picks/exclusions`;errors.push(issue);}
+   else if(x.remaining>0&&(x.available==null||x.remaining>x.available)){issue=`${x.name} (${x.available==null?"availability unknown":fmt(dec(x.remaining-x.available))+" short"})`;errors.push(issue);}
+   x.issue=issue;
+   if(issue){valid=false;for(const id of x.assemblies)lineIssues.get(id).push(issue);}
   }
-  for(const old of pickSnapshot.values())if(!components.has(old.component_item_id)&&n(old.picked_quantity)>0){valid=false;errors.push(`${old.component_name}: reconcile ${fmt(old.picked_quantity)} already picked units in Picking before removing this component.`);}
-  return {valid,components:[...components.values()].sort((a,b)=>a.name.localeCompare(b.name)),warnings,errors};
+  for(const old of pickSnapshot.values())if(!components.has(old.component_item_id)&&n(old.picked_quantity)>0){valid=false;errors.push(`${old.component_name}: reconcile ${fmt(old.picked_quantity)} recorded picks before removing this component.`);}
+  return {valid,components:[...components.values()].sort((a,b)=>a.name.localeCompare(b.name)),warnings,errors,lineIssues};
  }
  function renderDraft(){
-  $("create-items").innerHTML=drafts.size?[...drafts.values()].map(d=>{const r=d.row,q=whole(d.quantity)?n(d.quantity):null,c=whole(d.case_quantity)?n(d.case_quantity):null;return `<div class="request-item"><div class="row"><strong>${esc(r.item_name)}</strong><span class="item-total">${fmt(q)} units</span></div><div class="sub">${fmt(c)} / case · ${fmt(q!=null&&c?Math.floor(q/c):null)} full cases${q!=null&&c&&q%c?" + "+fmt(q%c)+" units":""} · ${fmt(r.bom.length)} components</div><div class="actions"><button class="secondary small" type="button" data-edit-item="${esc(r.item_id)}">Edit Assembly & Components</button><button class="danger small" type="button" data-remove-item="${esc(r.item_id)}">Remove</button></div></div>`}).join(""):empty("No assemblies added yet. Review an assembly on the left, then click Add Assembly to Request.");
-  const f=buildSources();
-  $("create-consolidated").innerHTML=f.components.length?`<table><thead><tr><th>Component</th><th>Total Needed</th><th>Already at Vivid</th><th>Qty to Pick / Ship</th><th>Picked</th><th>Still to Pick</th><th>Available Estimate*</th></tr></thead><tbody>${f.components.map(b=>`<tr>${cell(b.name)}${numCell(b.required)}<td><div class="source-field">${qtyInput(b.vivid,`data-source="${esc(b.id)}" aria-label="Quantity already at Vivid for ${esc(b.name)}"`)}<button class="secondary small" type="button" data-all-vivid="${esc(b.id)}" title="Use Vivid for all units not already physically picked">All at Vivid</button></div></td><td class="numeric" data-source-to-pick="${esc(b.id)}">${fmt(b.toPick)}</td>${numCell(b.picked)}<td class="numeric" data-source-remaining="${esc(b.id)}">${fmt(b.remaining)}</td>${numCell(b.available)}</tr>`).join("")}</tbody></table>`:empty("Add assemblies to calculate consolidated requirements.");
-  $("draft-count").textContent=`${fmt(drafts.size)} assemblies · ${fmt([...drafts.values()].reduce((a,d)=>a+(whole(d.quantity)?n(d.quantity):0),0))} units`;
-  updateDraftChecks();refreshEntryOptions();renderEntryPreview();
+  $("create-items").innerHTML=drafts.size?`<table><thead><tr><th>Assembly</th><th>Units / Case</th><th>Current Demand</th><th>Cases Requested</th><th>Total Requested</th><th>Component Availability</th><th>Action</th></tr></thead><tbody>${[...drafts.values()].map(d=>`<tr><td><strong>${esc(d.row.item_name)}</strong></td><td>${qtyInput(d.case_quantity,`data-batch-id="${esc(d.row.item_id)}" data-batch-field="case_quantity" aria-label="Units per case for ${esc(d.row.item_name)}"`)}</td>${numCell(demandFor(d))}<td>${qtyInput(d.cases,`data-batch-id="${esc(d.row.item_id)}" data-batch-field="cases" aria-label="Cases requested for ${esc(d.row.item_name)}"`)}</td><td class="numeric" data-batch-total="${esc(d.row.item_id)}">${whole(d.quantity)?fmt(d.quantity):"—"}</td><td class="batch-status" data-batch-status="${esc(d.row.item_id)}"></td><td><button type="button" class="secondary small" data-edit-item="${esc(d.row.item_id)}">Edit BOM</button> <button type="button" class="danger small" data-remove-item="${esc(d.row.item_id)}">Remove</button></td></tr>`).join("")}</tbody></table>`:empty("Select assemblies from the dashboard or add an assembly below.");
+  refreshEntryOptions();renderEntryPreview();updateDraftChecks();
  }
  function updateDraftChecks(){
   const f=buildSources();
-  const byId=new Map(f.components.map(c=>[c.id,c]));
-  for(const el of $("create-consolidated").querySelectorAll("[data-source-to-pick]"))el.textContent=fmt(byId.get(el.dataset.sourceToPick)?.toPick);
-  for(const el of $("create-consolidated").querySelectorAll("[data-source-remaining]"))el.textContent=fmt(byId.get(el.dataset.sourceRemaining)?.remaining);
+  for(const el of $("create-items").querySelectorAll("[data-batch-total]")){const d=drafts.get(el.dataset.batchTotal);el.textContent=d&&whole(d.quantity)?fmt(d.quantity):"—";}
+  for(const el of $("create-items").querySelectorAll("[data-batch-status]")){
+   const d=drafts.get(el.dataset.batchStatus),issues=f.lineIssues.get(el.dataset.batchStatus)||[];
+   el.innerHTML=!d||!whole(d.quantity)||!whole(d.case_quantity)?'<span class="muted">Enter case quantities</span>':issues.length?`<span class="batch-no" aria-label="Insufficient components">✕ ${issues.map(esc).join("<br>")}</span>`:'<span class="batch-yes" aria-label="All included components available">✓ Available</span>';
+  }
+  $("create-consolidated").innerHTML=f.components.length?`<table><thead><tr><th>Include in Pick</th><th>Component</th><th>Component Type</th><th>Total BOM Qty</th><th>Request Qty</th><th>Available*</th><th>Picked</th><th>Availability</th></tr></thead><tbody>${f.components.map(b=>`<tr class="${b.excluded?"excluded-component":""}"><td class="center"><input type="checkbox" data-include-component="${esc(b.id)}" aria-label="Include ${esc(b.name)} in physical pick" ${b.excluded?"":"checked"} ${b.picked>0&&!b.excluded?"disabled":""}></td>${cell(b.name)}${cell(b.type||"Unclassified")}${numCell(b.required)}${numCell(b.toPick)}${numCell(b.available)}${numCell(b.picked)}<td>${b.issue?`<span class="batch-no">✕ ${esc(b.issue)}</span>`:b.excluded?'<span class="muted">Excluded from shipment</span>':`<span class="batch-yes">✓ Available</span>${b.vivid>0?`<div class="sub">${fmt(b.vivid)} previously excluded</div>`:""}`}${b.vivid>0&&!b.excluded?` <button class="secondary small" type="button" data-restore-component="${esc(b.id)}">Include all</button>`:""}</td></tr>`).join("")}</tbody></table>`:empty("Enter case quantities to calculate the combined component list.");
+  $("draft-count").textContent=`${fmt(drafts.size)} assemblies · ${fmt([...drafts.values()].reduce((a,d)=>a+(whole(d.quantity)?n(d.quantity):0),0))} units`;
   $("create-warnings").hidden=!f.warnings.length;$("create-warnings").innerHTML=f.warnings.map(w=>`<div>${esc(w)}</div>`).join("");
   $("create-validation").hidden=!f.errors.length;$("create-validation").innerHTML=f.errors.map(w=>`<div>${esc(w)}</div>`).join("");
   $("create-submit").disabled=!f.valid||!!entryId||busy||editorLoading||stale;
-  $("request-save-hint").textContent=entryId?"Finish adding or applying the current assembly, or choose Cancel Assembly, before saving the request.":drafts.size?`${fmt(drafts.size)} assembly(s) in the working request. Save to send the complete request to the queue.`:"Add an assembly to begin.";
+  $("request-save-hint").textContent=entryId?"Apply or cancel the advanced BOM edit before saving.":f.valid?"All included components are available.":drafts.size?"Complete case quantities and resolve shortages before saving.":"Add assemblies to begin.";
   $("create-submit").textContent=editingRequest?"Save Request Changes":"Submit Packing Request";
  }
+
  async function loadEditorTarget(id,initialIds=[]){
   const serial=++editorSerial,previous=editingRequest?.id||"";editorLoading=true;
   $("create-submit").disabled=true;$("entry-add").disabled=true;$("request-target").disabled=true;
@@ -311,18 +326,19 @@
     if(!editableRequest(d.request))throw Error("This request has already shipped or closed. Start a new request.");
    }
    if(serial!==editorSerial)return;
-   editingRequest=d?.request||null;sourceDraft=new Map();pickSnapshot=new Map();originalQuantities=new Map();drafts=new Map();
+   editingRequest=d?.request||null;sourceDraft=new Map();pickSnapshot=new Map();originalQuantities=new Map();drafts=new Map();excludedComponents=new Set();
    if(d){
     for(const l of d.lines){drafts.set(l.item_id,existingDraft(l));originalQuantities.set(l.item_id,n(l.quantity));}
-    for(const p of d.picks){pickSnapshot.set(p.component_item_id,p);sourceDraft.set(p.component_item_id,String(p.at_vivid_quantity??0));}
+    for(const p of d.picks){pickSnapshot.set(p.component_item_id,p);if(n(p.at_vivid_quantity)===n(p.required_quantity))excludedComponents.add(p.component_item_id);else sourceDraft.set(p.component_item_id,String(p.at_vivid_quantity??0));}
    }
    $("create-po").value=editingRequest?.po_number||"";$("create-notes").value=editingRequest?.notes||"";
    $("request-target").innerHTML=requestOptions();$("request-target").value=id||"";
    $("create-title").textContent=editingRequest?`Edit Packing Request · ${requestNo(editingRequest)}`:"New Packing Request";
    $("edit-stage-note").hidden=!editingRequest;$("edit-stage-note").textContent=editingRequest?`Current status: ${statuses[editingRequest.status]}. Saving changes returns previously picked or approved requests to Picking for reconfirmation. Already recorded physical picks and adjustment references are retained.`:"";
    const rows=initialIds.map(id=>workspace.items.find(x=>x.item_id===id&&eligible(x))).filter(Boolean);
+   for(const r of rows)if(!drafts.has(r.item_id))drafts.set(r.item_id,defaultDraft(r));
    editorDirty=false;editorLoading=false;
-   setEntry(rows.find(r=>!drafts.has(r.item_id))?.item_id||"");renderDraft();say("","info","create-error");
+   setEntry("");renderDraft();say("","info","create-error");
   }catch(e){if(serial===editorSerial){$("request-target").value=previous;error(e,"create-error");}}
   finally{if(serial===editorSerial){editorLoading=false;$("request-target").disabled=false;updateDraftChecks();renderEntryPreview();}}
  }
@@ -355,7 +371,7 @@
   if(!window.confirm(`${edit?"Save changes to "+requestNo(edit):"Submit "+drafts.size+" assembly(s) for external packaging"}?${edit&&["PICKED","QA","READY_TO_SHIP"].includes(edit.status)?"\n\nThis returns the request to Picking and clears its previous approval.":""}${f.warnings.length?`\n\nReview ${f.warnings.length} warnings. Continue only if intentional.`:""}`))return;
   busy=true;$("create-submit").disabled=true;$("create-close").disabled=true;$("request-target").disabled=true;
   try{
-   const r=await rpc("save_external_manufacturing_assemblies",{p_request_id:edit?.id??null,p_expected_revision:edit?.revision??null,p_lines:[...drafts.values()].map(d=>({item_id:d.row.item_id,quantity:Number(d.quantity),case_quantity:Number(d.case_quantity),instructions:d.instructions,expected_bom:d.row.bom_fingerprint,components:d.row.bom.map(b=>({component_item_id:b.component_id,required_quantity_override:b.required_quantity_override==null?null:String(b.required_quantity_override).trim()}))})),p_component_sources:Object.fromEntries(f.components.map(b=>[b.id,editorNumber(b.vivid)])),p_po_number:$("create-po").value,p_notes:$("create-notes").value});
+   const r=await rpc("save_external_manufacturing_assemblies",{p_request_id:edit?.id??null,p_expected_revision:edit?.revision??null,p_lines:[...drafts.values()].map(d=>({item_id:d.row.item_id,quantity:Number(d.quantity),case_quantity:Number(d.case_quantity),instructions:d.instructions,expected_bom:d.row.bom_fingerprint,components:d.row.bom.map(b=>({component_item_id:b.component_id,required_quantity_override:b.required_quantity_override==null?null:String(b.required_quantity_override).trim()}))})),p_component_sources:Object.fromEntries(f.components.map(b=>[b.id,decText(b.vivid)])),p_po_number:$("create-po").value,p_notes:$("create-notes").value});
    if(!r?.success)throw Error("Request save not confirmed.");
    editorDirty=false;$("create-dialog").close();selected.clear();tab="queue";$("queue-filter").value="open";say(edit?"Packing request updated.":"Packing request submitted.","success");await refreshAfterWrite();
    if(r.request_id&&!stale)await openRequest(r.request_id);
@@ -366,29 +382,15 @@
  function lineTable(lines){return `<div class="table-wrap compact"><table><thead><tr><th>Master Assembly</th><th>Total Qty</th><th>Units / Case</th><th>Full Cases</th><th>Partial Units</th><th>Received</th><th>Short</th><th>Outstanding</th></tr></thead><tbody>${lines.map(l=>`<tr><td><strong>${esc(l.item_name)}</strong><div class="sub">BOM ${esc(l.bom_revision||"—")}</div></td>${numCell(l.quantity)}${numCell(l.case_quantity)}${numCell(Math.floor(n(l.quantity)/n(l.case_quantity)))}${numCell(n(l.quantity)%n(l.case_quantity))}${numCell(l.received_quantity)}${numCell(l.short_quantity)}${numCell(outstanding(l))}</tr>`).join("")}</tbody></table></div>`;}
  function assemblyDetails(lines){return lines.map(l=>`<details><summary>${esc(l.item_name)} · ${fmt(l.quantity)} units · ${fmt(l.case_quantity)} per case</summary>${l.instructions?`<p class="pre">${esc(l.instructions)}</p>`:""}<div class="table-wrap compact"><table><thead><tr><th>BOM Component</th><th>Qty / Assembly</th><th>Required Qty</th></tr></thead><tbody>${l.components.map(c=>`<tr><td>${esc(c.component_name)}${c.is_custom_component?'<div class="sub">Added component</div>':c.required_quantity_override!=null?'<div class="sub">Custom total</div>':""}</td>${numCell(c.is_custom_component?null:c.qty_per_assembly)}${numCell(c.required_quantity)}</tr>`).join("")}</tbody></table></div></details>`).join("");}
  function pickTable(d,edit,verify){
- return `<div class="table-wrap compact"><table><thead><tr>${verify?"<th>Verified</th>":""}<th>Component</th><th>Total Needed</th><th>Already at Vivid</th><th>Qty to Pick</th><th>Available*</th><th>Bin Suggestions*</th><th>Picked Qty</th>${edit?"<th>Confirm Pick</th>":""}</tr></thead><tbody>${d.picks.map(p=>`<tr data-pick-row="${esc(p.id)}">${verify?`<td class="center"><input type="checkbox" data-verify="${esc(p.id)}" aria-label="Verify ${esc(p.component_name)}"></td>`:""}<td><strong>${esc(p.component_name)}</strong><div class="sub">${esc(p.description)}</div></td>${numCell(p.required_quantity)}<td>${edit?qtyInput(p.at_vivid_quantity??0,`data-vivid="${esc(p.id)}" aria-label="Already at Vivid for ${esc(p.component_name)}"`):fmt(p.at_vivid_quantity??0)}</td><td class="numeric" data-pick-need="${esc(p.id)}">${fmt(physicalRequired(p))}</td>${numCell(p.available)}<td class="wrap bins">${p.bins.slice(0,5).map(b=>`${esc(b.bin||"No bin")} (${fmt(b.available)})`).join("<br>")||"—"}</td><td>${edit?qtyInput(p.picked_quantity,`data-picked="${esc(p.id)}" aria-label="Picked quantity for ${esc(p.component_name)}"`):fmt(p.picked_quantity)}</td>${edit?`<td><button type="button" class="secondary small" data-confirm-pick="${esc(p.id)}">Confirm Full Pick</button></td>`:""}</tr>`).join("")}</tbody></table></div><p class="muted small-text">*Inventory and bin suggestions are from the latest import. Enter the quantity already available at Vivid; only the remaining quantity must be physically picked and sent. Confirm Vivid stock with the vendor rather than treating it as NetSuite inventory.</p>`;
+ const picks=d.picks.filter(p=>physicalRequired(p)>0),excluded=d.picks.filter(p=>n(p.at_vivid_quantity)>0);
+ return `<div class="table-wrap compact"><table><thead><tr>${verify?"<th>Verified</th>":""}<th>Component</th><th>Component Type</th><th>Qty to Pick</th><th>Available*</th><th>Bin Suggestions*</th><th>Picked Qty</th>${edit?"<th>Confirm Pick</th>":""}</tr></thead><tbody>${picks.map(p=>`<tr data-pick-row="${esc(p.id)}">${verify?`<td class="center"><input type="checkbox" data-verify="${esc(p.id)}" aria-label="Verify ${esc(p.component_name)}"></td>`:""}${cell(p.component_name)}${cell(p.component_type||"Unclassified")}${numCell(physicalRequired(p))}${numCell(p.available)}<td class="wrap bins">${p.bins.slice(0,5).map(b=>`${esc(b.bin||"No bin")} (${fmt(b.available)})`).join("<br>")||"—"}</td><td>${edit?qtyInput(p.picked_quantity,`data-picked="${esc(p.id)}" aria-label="Picked quantity for ${esc(p.component_name)}"`):fmt(p.picked_quantity)}</td>${edit?`<td><button type="button" class="secondary small" data-confirm-pick="${esc(p.id)}">Confirm Full Pick</button></td>`:""}</tr>`).join("")||'<tr><td colspan="8">No physical components included in this pick.</td></tr>'}</tbody></table></div>${excluded.length?`<details><summary>Excluded from physical pick (${excluded.length} components)</summary>${excluded.map(p=>`<div>${esc(p.component_name)} — ${fmt(p.at_vivid_quantity)}</div>`).join("")}</details>`:""}<p class="muted small-text">*Latest imported inventory. Component exclusions are set by the request creator, not the picker.</p>`;
 }
- function pickInputChanged(e){
- const id=e.target.dataset.vivid;
- if(id===undefined||busy||stale||!detail)return;
- const p=detail.picks.find(x=>x.id===id);
- const row=e.target.closest("[data-pick-row]");
- if(!row||!p)return;
- const raw=editorNumber(e.target.value);
- const next=row.querySelector("[data-pick-need]");
- if(next)next.textContent=pickNumber(raw)&&n(raw)<=n(p.required_quantity)?fmt(dec(n(p.required_quantity)-n(raw))):"Invalid";
-}
- function confirmPick(button){
- const p=detail?.picks.find(x=>x.id===button.dataset.confirmPick),row=button.closest("[data-pick-row]");
- if(!p||!row||busy||stale)return;
- const vivid=row.querySelector("[data-vivid]"),picked=row.querySelector("[data-picked]");
- if(!vivid||!picked)return;
- const raw=editorNumber(vivid.value);
- if(!pickNumber(raw)||n(raw)>n(p.required_quantity)){error(Error("Enter a valid quantity at Vivid before confirming the pick."),"detail-error");return;}
- picked.value=decText(n(p.required_quantity)-n(raw));
- say("","info","detail-error");
-}
+ function confirmPick(button){const p=detail?.picks.find(x=>x.id===button.dataset.confirmPick),row=button.closest("[data-pick-row]"),picked=row?.querySelector("[data-picked]");if(!p||!picked||busy||stale)return;picked.value=decText(physicalRequired(p));say("","info","detail-error");}
  function detailButton(action,label,kind="secondary",disabled=false){return `<button type="button" class="${kind}" data-action="${esc(action)}" ${disabled?"disabled":""}>${esc(label)}</button>`;}
+ function priorityTable(d){
+ const edit=can("create")&&!stale;
+ return `<div class="table-wrap compact"><table><thead><tr><th>Assembly</th><th>Outstanding Units</th><th>Units / Case</th><th>Priority Back Orders*</th><th>Priority Units Outstanding</th><th>Last Requested</th>${edit?"<th>Priority Cases</th><th>Action</th>":""}</tr></thead><tbody>${d.lines.filter(l=>outstanding(l)>0).map(l=>`<tr>${cell(l.item_name)}${numCell(outstanding(l))}${numCell(l.case_quantity)}${numCell(workspace.items.find(i=>i.item_id===l.item_id)?.priority_backorders??null)}${numCell(l.priority_quantity??0)}${cell(dt(l.priority_requested_at))}${edit?`<td>${qtyInput(String(Math.floor(n(l.priority_quantity)/n(l.case_quantity))),`data-priority-cases="${esc(l.id)}" aria-label="Priority cases for ${esc(l.item_name)}"`)}</td><td><button class="secondary small" type="button" data-set-priority="${esc(l.id)}">Save Priority</button></td>`:""}</tr>`).join("")}</tbody></table></div><p class="muted small-text">*Current imported priority back-order quantities. Priority quantities are part of existing requests; receipts reduce outstanding priority units first.</p>`;
+}
  function renderDetail(){
   if(!detail)return;const d=detail,r=d.request,st=r.status,editPick=can("pick")&&["PENDING_PICK","PICKING"].includes(st)&&!stale,verify=can("qa")&&st==="QA"&&!stale,receive=can("receive")&&st==="AT_VIVID"&&!stale,manage=can("manage")&&!stale;
   $("detail-title").textContent=requestNo(r)+" · "+statuses[st];$("detail-subtitle").textContent=`Created ${dt(r.created_at)} ET by ${r.created_by_name} · ${r.vendor}`;
@@ -402,7 +404,7 @@
   if(st==="READY_TO_SHIP"&&can("ship")&&!stale)controls+=detailButton("ship","Confirm Sent to Vivid","primary");
   if(receive)controls+=detailButton("receive","Record Receipts","primary");
   if(manage&&["PENDING_PICK","PICKING"].includes(st)&&!r.adjustment_refs&&!d.picks.some(p=>n(p.picked_quantity)>0))controls+=detailButton("cancel","Cancel Request","danger");
-  $("detail-body").innerHTML=`<div class="detail-grid"><div><span>Created By</span><strong>${esc(r.created_by_name)}</strong></div><div><span>Picked By</span><strong>${esc(r.picked_by_name||"—")}</strong><small>${dt(r.picked_at)}</small></div><div><span>QA Approved By</span><strong>${esc(r.qa_by_name||"—")}</strong><small>${dt(r.qa_at)}</small></div><div><span>Sent to Vivid</span><strong>${esc(r.shipped_by_name||"—")}</strong><small>${dt(r.shipped_at)}</small></div></div><div class="muted">PO: ${esc(r.po_number||"N/A")} · Inventory adjustment references: ${esc(r.adjustment_refs||"—")}</div>${r.notes?`<p class="pre">${esc(r.notes)}</p>`:""}<div class="row"><h3>Assembly Quantities</h3>${editableRequest(r)&&can("create")&&!stale?detailButton("edit-request","Add / Remove Items"):""}</div>${lineTable(d.lines)}<h3>Assembly BOM & Case Instructions</h3>${assemblyDetails(d.lines)}<div class="row"><h3>Consolidated Component Pick List</h3><button class="secondary small" type="button" data-action="print-pick">Print Pick List</button></div>${pickTable(d,editPick,verify)}${editPick?`<div class="form-grid"><label class="full">Inventory Adjustment Transaction Number(s)<textarea id="detail-adjustment" rows="2" maxlength="2000" placeholder="Enter manual NetSuite transaction references">${esc(r.adjustment_refs||"")}</textarea></label><label class="full">Picker Comments<textarea id="detail-picker-note" rows="2" maxlength="4000">${esc(r.picker_notes||"")}</textarea></label></div><div class="muted">Save progress if there are component shortages. Mark Picked requires all component quantities to be either physically picked or confirmed already at Vivid.</div>`:r.picker_notes?`<p class="pre">Picker notes: ${esc(r.picker_notes)}</p>`:""}${verify?`<label class="check-label"><input type="checkbox" id="qa-cases"> I verified the assembly quantities, case quantities, components already at Vivid and instructions.</label>`:""}${st==="AT_VIVID"?`<h3>Receive Finished Assemblies</h3><div class="table-wrap compact"><table><thead><tr><th>Assembly</th><th>Sent</th><th>Received</th><th>Outstanding</th>${receive?"<th>Receive Qty</th>":""}${manage?"<th>Discrepancy</th>":""}</tr></thead><tbody>${d.lines.map(l=>`<tr>${cell(l.item_name)}${numCell(l.quantity)}${numCell(l.received_quantity)}${numCell(outstanding(l))}${receive?`<td>${outstanding(l)>0?qtyInput("",`data-receive="${esc(l.id)}" aria-label="Receive quantity for ${esc(l.item_name)}" placeholder="0"`):"—"}</td>`:""}${manage?`<td>${outstanding(l)>0?`<button type="button" class="secondary small" data-close-short="${esc(l.id)}">Close short</button>`:"—"}</td>`:""}</tr>`).join("")}</tbody></table></div>${receive?`<label>NetSuite Transaction Reference (optional)<input id="receipt-reference" maxlength="500" placeholder="Manual receipt/adjustment number"></label><label class="check-label"><input id="receipt-in-snapshot" type="checkbox"> This receipt is already included in the current on-hand snapshot.</label><p class="muted small-text">If unchecked, this receipt temporarily contributes to estimated supply until the next inventory import. Make sure the manual NetSuite inventory transaction is reflected in that import.</p>`:""}`:""}${open(r)&&(verify||receive||manage||can("qa")||can("ship"))?`<label>Action Comments / Discrepancy Reason<textarea id="detail-comment" rows="2" maxlength="4000" placeholder="Optional except when returning, cancelling or closing a shortage"></textarea></label>`:""}<h3>Receipts</h3>${d.lines.flatMap(l=>l.receipts.map(z=>`<div class="history-row"><strong>${esc(l.item_name)} · ${fmt(z.quantity)} units</strong><span>${dt(z.received_at)} ET · ${esc(z.received_by_name)} · ${esc(z.transaction_reference||"No transaction reference")}</span>${z.comment?`<div class="pre">${esc(z.comment)}</div>`:""}</div>`)).join("")||empty("No receipts recorded.")}<h3>Activity History</h3>${d.events.map(e=>`<div class="history-row"><strong>${esc(eventLabels[e.event_type]||e.event_type)}</strong><span>${dt(e.occurred_at)} ET · ${esc(e.actor_name)}${e.details?.new_status?" · "+esc(statuses[e.details.new_status]||e.details.new_status):""}</span>${e.comment?`<div class="pre">${esc(e.comment)}</div>`:""}${e.details?.adjustment_refs?`<div>Adjustment: ${esc(e.details.adjustment_refs)}</div>`:""}${e.details?.transaction_reference?`<div>Transaction: ${esc(e.details.transaction_reference)}</div>`:""}</div>`).join("")||empty("No activity.")}`;
+  $("detail-body").innerHTML=`<div class="detail-grid"><div><span>Created By</span><strong>${esc(r.created_by_name)}</strong></div><div><span>Picked By</span><strong>${esc(r.picked_by_name||"—")}</strong><small>${dt(r.picked_at)}</small></div><div><span>QA Approved By</span><strong>${esc(r.qa_by_name||"—")}</strong><small>${dt(r.qa_at)}</small></div><div><span>Sent to Vivid</span><strong>${esc(r.shipped_by_name||"—")}</strong><small>${dt(r.shipped_at)}</small></div></div><div class="muted">PO: ${esc(r.po_number||"N/A")} · Inventory adjustment references: ${esc(r.adjustment_refs||"—")}</div>${open(r)&&can("po")&&!stale?`<div class="inline-po"><label>Packaging PO Reference<input id="detail-po" maxlength="200" value="${esc(r.po_number||"")}"></label>${detailButton("set_po","Save PO")}</div>`:""}${r.notes?`<p class="pre">${esc(r.notes)}</p>`:""}<div class="row"><h3>Assembly Quantities</h3>${editableRequest(r)&&can("create")&&!stale?detailButton("edit-request","Add / Remove Items"):""}</div>${lineTable(d.lines)}<h3>Assembly BOM & Case Instructions</h3>${assemblyDetails(d.lines)}<div class="row"><h3>Consolidated Component Pick List</h3><button class="secondary small" type="button" data-action="print-pick">Print Pick List</button></div>${pickTable(d,editPick,verify)}${editPick?`<div class="form-grid"><label class="full">Inventory Adjustment Transaction Number(s)<textarea id="detail-adjustment" rows="2" maxlength="2000" placeholder="Enter manual NetSuite transaction references">${esc(r.adjustment_refs||"")}</textarea></label><label class="full">Picker Comments<textarea id="detail-picker-note" rows="2" maxlength="4000">${esc(r.picker_notes||"")}</textarea></label></div><div class="muted">Save progress if there are component shortages. Mark Picked requires all included component quantities to be physically picked.</div>`:r.picker_notes?`<p class="pre">Picker notes: ${esc(r.picker_notes)}</p>`:""}${verify?`<label class="check-label"><input type="checkbox" id="qa-cases"> I verified the assembly and case quantities, component exclusions and instructions.</label>`:""}${st==="AT_VIVID"?`<h3>Priority Packaging Requests</h3>${priorityTable(d)}<h3>Receive Finished Assemblies</h3><div class="table-wrap compact"><table><thead><tr><th>Assembly</th><th>Sent</th><th>Received</th><th>Outstanding</th>${receive?"<th>Receive Qty</th>":""}${manage?"<th>Discrepancy</th>":""}</tr></thead><tbody>${d.lines.map(l=>`<tr>${cell(l.item_name)}${numCell(l.quantity)}${numCell(l.received_quantity)}${numCell(outstanding(l))}${receive?`<td>${outstanding(l)>0?qtyInput("",`data-receive="${esc(l.id)}" aria-label="Receive quantity for ${esc(l.item_name)}" placeholder="0"`):"—"}</td>`:""}${manage?`<td>${outstanding(l)>0?`<button type="button" class="secondary small" data-close-short="${esc(l.id)}">Close short</button>`:"—"}</td>`:""}</tr>`).join("")}</tbody></table></div>${receive?`<label>NetSuite Transaction Reference (optional)<input id="receipt-reference" maxlength="500" placeholder="Manual receipt/adjustment number"></label><label class="check-label"><input id="receipt-in-snapshot" type="checkbox"> This receipt is already included in the current on-hand snapshot.</label><p class="muted small-text">If unchecked, this receipt temporarily contributes to estimated supply until the next inventory import. Make sure the manual NetSuite inventory transaction is reflected in that import.</p>`:""}`:""}${open(r)&&(verify||receive||manage||can("qa")||can("ship"))?`<label>Action Comments / Discrepancy Reason<textarea id="detail-comment" rows="2" maxlength="4000" placeholder="Optional except when returning, cancelling or closing a shortage"></textarea></label>`:""}<h3>Request Comments</h3><div class="comment-box">${d.events.filter(e=>e.event_type==="COMMENT").map(e=>`<div class="history-row"><strong>${esc(e.actor_name)}</strong><span>${dt(e.occurred_at)} ET</span><div class="pre">${esc(e.comment)}</div></div>`).join("")||empty("No comments yet.")}<label>Add Comment<textarea id="request-comment" rows="2" maxlength="4000"></textarea></label><div class="actions">${detailButton("comment","Post Comment")}</div></div><h3>Receipts</h3>${d.lines.flatMap(l=>l.receipts.map(z=>`<div class="history-row"><strong>${esc(l.item_name)} · ${fmt(z.quantity)} units</strong><span>${dt(z.received_at)} ET · ${esc(z.received_by_name)} · ${esc(z.transaction_reference||"No transaction reference")}</span>${z.comment?`<div class="pre">${esc(z.comment)}</div>`:""}</div>`)).join("")||empty("No receipts recorded.")}<h3>Activity History</h3>${d.events.filter(e=>e.event_type!=="COMMENT").map(e=>`<div class="history-row"><strong>${esc(eventLabels[e.event_type]||e.event_type)}</strong><span>${dt(e.occurred_at)} ET · ${esc(e.actor_name)}${e.details?.new_status?" · "+esc(statuses[e.details.new_status]||e.details.new_status):""}</span>${e.comment?`<div class="pre">${esc(e.comment)}</div>`:""}${e.details?.adjustment_refs?`<div>Adjustment: ${esc(e.details.adjustment_refs)}</div>`:""}${e.details?.transaction_reference?`<div>Transaction: ${esc(e.details.transaction_reference)}</div>`:""}</div>`).join("")||empty("No activity.")}`;
   $("detail-actions").innerHTML=controls||'<span class="muted">No editing actions for this status and permission.</span>';
  }
  async function openRequest(id){
@@ -415,13 +417,13 @@
  function detailPayload(action,lineId){
   const d=detail,r=d.request,comment=$("detail-comment")?.value.trim()||"",data={comment};
   if(["save_pick","mark_picked"].includes(action)){
-   const vivid=new Map([...$("detail-body").querySelectorAll("[data-vivid]")].map(el=>[el.dataset.vivid,editorNumber(el.value)]));
-   const picks=[...$("detail-body").querySelectorAll("[data-picked]")].map(el=>({id:el.dataset.picked,quantity:editorNumber(el.value),at_vivid_quantity:vivid.get(el.dataset.picked)??"0"}));
-   for(const p of picks){const row=d.picks.find(x=>x.id===p.id),combined=dec(n(p.quantity)+n(p.at_vivid_quantity));if(!pickNumber(p.quantity)||!pickNumber(p.at_vivid_quantity)||!row||combined>n(row.required_quantity))throw Error("Picked plus quantity at Vivid must not exceed total required.");if(action==="mark_picked"&&combined!==n(row.required_quantity))throw Error("Every required unit must be picked or confirmed at Vivid. Save progress for shortages.");}
+   const entered=new Map([...$("detail-body").querySelectorAll("[data-picked]")].map(el=>[el.dataset.picked,editorNumber(el.value)]));
+   const picks=d.picks.map(row=>({id:row.id,quantity:physicalRequired(row)>0?entered.get(row.id)??"": "0"}));
+   for(const p of picks){const row=d.picks.find(x=>x.id===p.id);if(!pickNumber(p.quantity)||!row||n(p.quantity)>physicalRequired(row))throw Error("Picked quantity must not exceed the physical requirement.");if(action==="mark_picked"&&n(p.quantity)!==physicalRequired(row))throw Error("Confirm all included components before marking picked.");}
    data.picks=picks;data.adjustment_refs=$("detail-adjustment").value;data.comment=$("detail-picker-note").value;
   }
   if(action==="approve_qa"){
-   data.verified_ids=[...$("detail-body").querySelectorAll("[data-verify]:checked")].map(el=>el.dataset.verify);
+   data.verified_ids=[...$("detail-body").querySelectorAll("[data-verify]:checked")].map(el=>el.dataset.verify).concat(d.picks.filter(p=>physicalRequired(p)===0).map(p=>p.id));
    if(data.verified_ids.length!==d.picks.length||!$("qa-cases")?.checked)throw Error("Verify every component and assembly/case quantity before approving.");
    data.case_quantities_verified=true;
   }
@@ -431,6 +433,9 @@
    for(const z of receipts){const l=d.lines.find(x=>x.id===z.line_id);if(!whole(z.quantity)||!l||n(z.quantity)>outstanding(l))throw Error("Receipt must be a positive whole quantity no greater than outstanding.");}
    data.receipts=receipts;data.transaction_reference=$("receipt-reference").value;data.already_in_snapshot=$("receipt-in-snapshot").checked;
   }
+  if(action==="comment"){data.comment=$("request-comment").value.trim();if(!data.comment)throw Error("Enter a comment.");}
+  if(action==="set_po")data.po_number=$("detail-po").value.trim();
+  if(action==="set_priority"){const l=d.lines.find(x=>x.id===lineId),value=[...$("detail-body").querySelectorAll("[data-priority-cases]")].find(e=>e.dataset.priorityCases===lineId)?.value.trim();if(!l||!/^\d{1,7}$/.test(value??"")||n(value)*n(l.case_quantity)>outstanding(l))throw Error("Enter a whole number of priority cases within the outstanding quantity.");data.line_id=l.id;data.quantity=n(value)*n(l.case_quantity);}
   if(["return_pick","cancel","close_short"].includes(action)&&!comment)throw Error("Enter an explanation in Action Comments.");
   if(action==="close_short")data.line_ids=[lineId];
   return data;
@@ -438,7 +443,7 @@
  async function runAction(action,lineId){
   if(!detail||busy||stale)return;
   let data;try{data=detailPayload(action,lineId);}catch(e){error(e,"detail-error");return;}
-  const confirmText={mark_picked:"Confirm all required components have been picked or verified at Vivid, and manual adjustments are documented as applicable?",approve_qa:"Approve the verified component and case quantities?",ship:"Confirm this request has physically left for Vivid? This does not perform a NetSuite transaction.",receive:"Record these finished assembly receipts? This does not perform a NetSuite transaction.",return_pick:"Return this request to picking for correction?",close_short:"Close the remaining units on this assembly as a shortage (not received)?",cancel:"Cancel this unpicked request?"};
+  const confirmText={mark_picked:"Confirm all included components have been picked and manual adjustments are documented as applicable?",approve_qa:"Approve the verified component and case quantities?",ship:"Confirm this request has physically left for Vivid? This does not perform a NetSuite transaction.",receive:"Record these finished assembly receipts? This does not perform a NetSuite transaction.",return_pick:"Return this request to picking for correction?",close_short:"Close the remaining units on this assembly as a shortage (not received)?",cancel:"Cancel this unpicked request?"};
   if(confirmText[action]&&!window.confirm(confirmText[action]))return;
   const r=detail.request;
   busy=true;say("","info","detail-error");const disabled=[...$("detail-dialog").querySelectorAll("button,input,textarea")].map(e=>[e,e.disabled]);disabled.forEach(([e])=>e.disabled=true);
@@ -452,12 +457,14 @@
  }
  function printMarkup(d,kind){
   const r=d.request,slip=kind==="slip",id=requestNo(r),when=r.shipped_at||r.qa_at||r.created_at;
-  const printablePicks=slip?d.picks.filter(p=>physicalRequired(p)>0):d.picks;
-  const components=`<table class="print-table"><thead><tr><th>ITEM #</th><th>DESCRIPTION</th>${slip?"<th>ORDER QTY</th><th>SHIP QTY</th>":"<th>TOTAL NEEDED</th><th>AT VIVID</th><th>TO PICK</th><th>PICKED QTY</th><th>BIN SUGGESTIONS</th>"}</tr></thead><tbody>${printablePicks.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${esc(p.description)}</td>${slip?`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td>`:`<td>${fmt(p.required_quantity)}</td><td>${fmt(p.at_vivid_quantity??0)}</td><td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td><td>${p.bins.slice(0,5).map(b=>esc(b.bin||"No bin")).join(", ")}</td>`}</tr>`).join("")||'<tr><td colspan="4">No physical components to ship; all requirements are confirmed at Vivid.</td></tr>'}</tbody></table>`;
+  const printablePicks=d.picks.filter(p=>physicalRequired(p)>0);
+  const components=`<table class="print-table"><thead><tr><th>ITEM #</th><th>DESCRIPTION</th>${slip?"<th>ORDER QTY</th><th>SHIP QTY</th>":"<th>TO PICK</th><th>PICKED QTY</th><th>BIN SUGGESTIONS</th>"}</tr></thead><tbody>${printablePicks.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${esc(p.component_type||p.description)}</td>${slip?`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td>`:`<td>${fmt(physicalRequired(p))}</td><td>${fmt(p.picked_quantity)}</td><td>${p.bins.slice(0,5).map(b=>esc(b.bin||"No bin")).join(", ")}</td>`}</tr>`).join("")||'<tr><td colspan="4">No physical components included in this shipment.</td></tr>'}</tbody></table>`;
   const vendorStock=d.picks.filter(p=>n(p.at_vivid_quantity)>0);
-  const vendorSummary=vendorStock.length?`<h2>Components already at Vivid (not shipped)</h2><table class="print-table"><thead><tr><th>COMPONENT</th><th>TOTAL REQUIRED</th><th>AT VIVID</th><th>TO SHIP</th></tr></thead><tbody>${vendorStock.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${fmt(p.required_quantity)}</td><td>${fmt(p.at_vivid_quantity)}</td><td>${fmt(physicalRequired(p))}</td></tr>`).join("")}</tbody></table>`:"";
+  const vendorSummary=vendorStock.length?`<h2>Components excluded from physical shipment</h2><table class="print-table"><thead><tr><th>COMPONENT</th><th>TOTAL REQUIRED</th><th>EXCLUDED</th><th>TO SHIP</th></tr></thead><tbody>${vendorStock.map(p=>`<tr><td>${esc(p.component_name)}</td><td>${fmt(p.required_quantity)}</td><td>${fmt(p.at_vivid_quantity)}</td><td>${fmt(physicalRequired(p))}</td></tr>`).join("")}</tbody></table>`:"";
   const instructions=`<section class="${slip?"print-next":""}"><div class="print-heading"><div><strong>Car Keys Express</strong><div>${id} · Vivid Impact</div></div><h1>ASSEMBLY INSTRUCTIONS</h1></div>${vendorSummary}${d.lines.map(l=>`<div class="print-assembly"><h2>${esc(l.item_name)}</h2><p>${fmt(l.quantity)} units · ${fmt(l.case_quantity)} units/case · ${fmt(Math.floor(n(l.quantity)/n(l.case_quantity)))} full cases${n(l.quantity)%n(l.case_quantity)?` · ${fmt(n(l.quantity)%n(l.case_quantity))} partial units`:""} · BOM ${esc(l.bom_revision||"—")}</p>${l.instructions?`<p class="pre">${esc(l.instructions)}</p>`:""}<table class="print-table"><thead><tr><th>COMPONENT</th><th>QTY / ASSEMBLY</th><th>REQUIRED QTY</th></tr></thead><tbody>${l.components.map(c=>`<tr><td>${esc(c.component_name)}${c.is_custom_component?" (added component)":c.required_quantity_override!=null?" (custom total)":""}</td><td>${c.is_custom_component?"—":fmt(c.qty_per_assembly)}</td><td>${fmt(c.required_quantity)}</td></tr>`).join("")}</tbody></table></div>`).join("")}</section>`;
-  return `<section><div class="print-heading"><div><strong>Car Keys Express</strong><div>12101 Sycamore Station Place<br>Suite 140<br>Louisville, KY 40299<br>Phone: 502-689-0329</div></div><div class="print-right"><h1>${slip?"PACKING SLIP":"INTERNAL PICK LIST"}</h1><div>DATE: ${date(when)}<br>CUSTOMER ID: VI</div></div></div><div class="print-address"><div><h3>BILL TO:</h3>Car Keys Express<br>12101 Sycamore Station Place<br>Suite 140<br>Louisville, KY 40299<br>502-689-0329</div><div><h3>SHIP TO:</h3>Vivid Impact<br>Plantside Dr<br>Louisville, KY 40299</div></div><table class="print-table"><thead><tr><th>ORDER DATE</th><th>ORDER #</th><th>PURCHASE ORDER #</th><th>CUSTOMER CONTACT</th></tr></thead><tbody><tr><td>${date(r.created_at)}</td><td>${id}</td><td>${esc(r.po_number||"N/A")}</td><td>Vivid</td></tr></tbody></table>${components}${slip?`<p>QA Approved: ${esc(r.qa_by_name||"—")} · ${dt(r.qa_at)} ET${r.shipped_at?` · Shipped ${date(r.shipped_at)}`:" · Ready to ship"}</p>`:`<p>Inventory adjustment reference(s): ${esc(r.adjustment_refs||"____________________________")}</p><p>Picked by: _________________________ &nbsp; Date: ______________</p>`}</section>${instructions}`;
+  const initials=name=>String(name||"").trim().split(/\s+/).filter(Boolean).map(s=>s[0].toUpperCase()).join("")||"—";
+  const assemblies=`<h2>Assembly Packaging Request</h2><table class="print-table"><thead><tr><th>ASSEMBLY</th><th>UNITS / CASE</th><th>FULL CASES</th><th>TOTAL QTY</th></tr></thead><tbody>${d.lines.map(l=>`<tr><td>${esc(l.item_name)}</td><td>${fmt(l.case_quantity)}</td><td>${fmt(Math.floor(n(l.quantity)/n(l.case_quantity)))}</td><td>${fmt(l.quantity)}</td></tr>`).join("")}</tbody></table>`;
+  return `<section><div class="print-heading"><div><strong>Car Keys Express</strong><div>12101 Sycamore Station Place<br>Suite 140<br>Louisville, KY 40299<br>Phone: 502-689-0329</div></div><div class="print-right"><h1>${slip?"PACKING SLIP":"INTERNAL PICK LIST"}</h1><div>DATE: ${date(when)}<br>CUSTOMER ID: VI</div></div></div><div class="print-address"><div><h3>BILL TO:</h3>Car Keys Express<br>12101 Sycamore Station Place<br>Suite 140<br>Louisville, KY 40299<br>502-689-0329</div><div><h3>SHIP TO:</h3>Vivid Impact<br>Plantside Dr<br>Louisville, KY 40299</div></div><table class="print-table"><thead><tr><th>ORDER DATE</th><th>ORDER #</th><th>PURCHASE ORDER #</th><th>CUSTOMER CONTACT</th></tr></thead><tbody><tr><td>${date(r.created_at)}</td><td>${id}</td><td>${esc(r.po_number||"N/A")}</td><td>Vivid</td></tr></tbody></table>${assemblies}<h2>${slip?"Components Delivered":"Components to Pick"}</h2>${components}${slip?`<p>Picked By: ${esc(initials(r.picked_by_name))} · QA Approved By: ${esc(initials(r.qa_by_name))} · ${dt(r.qa_at)} ET${r.shipped_at?` · Shipped ${date(r.shipped_at)}`:" · Ready to ship"}</p>`:`<p>Inventory adjustment reference(s): ${esc(r.adjustment_refs||"____________________________")}</p><p>Picked by: _________________________ &nbsp; Date: ______________</p>`}</section>${instructions}`;
  }
  async function printDoc(kind){
   if(!detail||busy)return;
@@ -475,10 +482,15 @@
   }
   $("print-area").innerHTML=printMarkup(detail,kind);window.print();
  }
+ function printPriority(){
+ const rows=workspace.requests.filter(r=>r.status==="AT_VIVID").flatMap(r=>r.lines.filter(l=>n(l.priority_quantity)>0).map(l=>`<tr><td>${requestNo(r)}</td><td>${esc(l.item_name)}</td><td>${fmt(l.case_quantity)}</td><td>${fmt(n(l.priority_quantity)/n(l.case_quantity))}</td><td>${fmt(l.priority_quantity)}</td><td>${date(l.priority_requested_at)}</td></tr>`));
+ $("print-area").innerHTML=`<section><div class="print-heading"><strong>Car Keys Express · Vivid Impact</strong><h1>PACKAGING PRIORITY LIST</h1></div><p>Outstanding priorities as of ${date(Date.now())}. These are part of existing packaging requests.</p><table class="print-table"><thead><tr><th>REQUEST</th><th>ASSEMBLY</th><th>UNITS / CASE</th><th>CASE EQUIVALENT</th><th>PRIORITY UNITS</th><th>REQUESTED</th></tr></thead><tbody>${rows.join("")||'<tr><td colspan="6">No outstanding priorities.</td></tr>'}</tbody></table></section>`;window.print();
+}
  function setTab(v){tab=v;render();}
  function changeSort(kind,key){const s=kind==="demand"?demandSort:queueSort;s.dir=s.key===key?-s.dir:(["item_name","status"].includes(key)?1:-1);s.key=key;render();}
  function actionClick(e){
-  const b=e.target.closest("[data-action],[data-close-short],[data-confirm-pick]");if(!b||busy)return;
+  const b=e.target.closest("[data-action],[data-close-short],[data-confirm-pick],[data-set-priority]");if(!b||busy)return;
+  if(b.dataset.setPriority!==undefined){runAction("set_priority",b.dataset.setPriority);return;}
   if(b.dataset.confirmPick!==undefined){confirmPick(b);return;}
   if(b.dataset.closeShort!==undefined){runAction("close_short",b.dataset.closeShort);return;}
   const a=b.dataset.action;if(a==="print-pick")printDoc("pick");else if(a==="print-slip")printDoc("slip");else if(a==="edit-request"&&detail)openEditor(detail.request.id);else runAction(a);
@@ -491,6 +503,7 @@
  $("select-all").addEventListener("click",()=>{if(!can("create")||busy||stale)return;demandRows().filter(eligible).forEach(r=>selected.add(r.item_id));renderDemand();});
  $("clear-selection").addEventListener("click",()=>{selected.clear();renderDemand();});$("generate").addEventListener("click",createDraft);
  $("queue-search").addEventListener("input",renderQueue);
+ $("print-priority").addEventListener("click",printPriority);
  $("queue-filter").addEventListener("change",async()=>{if(busy)return;try{await load();}catch(e){error(e);}});
  $("queue-cards").addEventListener("click",e=>{const b=e.target.closest("[data-queue-stage]");if(!b||busy)return;$("queue-filter").value=b.dataset.queueStage;renderQueue();});
  $("queue-request-view").addEventListener("click",()=>{queueView="request";queueSort={key:"created_at",dir:-1};renderQueue();});
@@ -499,7 +512,7 @@
  $("item-save").addEventListener("click",saveItem);
  $("request-target").addEventListener("change",changeTarget);
  $("entry-search").addEventListener("input",refreshEntryOptions);
- $("entry-results").addEventListener("click",e=>{const b=e.target.closest("[data-choose-item]");if(b)switchEntry(b.dataset.chooseItem);});
+ $("batch-add-item").addEventListener("change",e=>{const r=workspace.items.find(x=>x.item_id===e.target.value&&eligible(x));if(!r||busy||editorLoading||drafts.has(r.item_id))return;if(drafts.size>=100){error(Error("Maximum 100 assemblies."),"create-error");return;}drafts.set(r.item_id,defaultDraft(r));editorDirty=true;renderDraft();});
  ["entry-qty","entry-case","entry-cases"].forEach(id=>$(id).addEventListener("input",()=>entryQtyChanged(id)));
  $("entry-instructions").addEventListener("input",()=>{entryDirty=true;});
  $("entry-preview").addEventListener("input",editComponent);$("entry-preview").addEventListener("click",componentAction);
@@ -509,10 +522,10 @@
  $("entry-add").addEventListener("click",addEntry);
  $("entry-clear").addEventListener("click",()=>switchEntry(""));
  ["create-po","create-notes"].forEach(id=>$(id).addEventListener("input",()=>{editorDirty=true;}));
- $("create-items").addEventListener("click",e=>{const b=e.target.closest("[data-remove-item],[data-edit-item]");if(!b||busy||editorLoading)return;if(b.dataset.removeItem!==undefined)removeDraft(b.dataset.removeItem);else switchEntry(b.dataset.editItem);});
- $("create-consolidated").addEventListener("input",e=>{const id=e.target.dataset.source;if(id===undefined||busy||editorLoading)return;sourceDraft.set(id,e.target.value);editorDirty=true;updateDraftChecks();});
- $("create-consolidated").addEventListener("click",e=>{const b=e.target.closest("[data-all-vivid]");if(!b||busy||editorLoading)return;const c=buildSources().components.find(x=>x.id===b.dataset.allVivid);if(!c)return;sourceDraft.set(c.id,decText(Math.max(0,c.required-c.picked)));editorDirty=true;renderDraft();});
- $("detail-body").addEventListener("input",pickInputChanged);
+ $("create-items").addEventListener("click",e=>{const b=e.target.closest("[data-remove-item],[data-edit-item]");if(!b||busy||editorLoading)return;if(b.dataset.removeItem!==undefined){if(entryId&&entryId!==b.dataset.removeItem)return;removeDraft(b.dataset.removeItem);}else{switchEntry(b.dataset.editItem);$("advanced-editor").scrollIntoView?.({block:"nearest"});}});
+ $("create-items").addEventListener("input",e=>{const d=drafts.get(e.target.dataset.batchId),field=e.target.dataset.batchField;if(!d||busy||editorLoading||entryId||!["cases","case_quantity"].includes(field))return;recalcDraft(d,field,e.target.value);editorDirty=true;for(const el of $("create-items").querySelectorAll("[data-batch-id]"))if(el!==e.target&&el.dataset.batchId===d.row.item_id&&el.dataset.batchField==="cases")el.value=d.cases;updateDraftChecks();});
+ $("create-consolidated").addEventListener("change",e=>{const id=e.target.dataset.includeComponent;if(id===undefined||busy||editorLoading)return;sourceDraft.delete(id);if(e.target.checked)excludedComponents.delete(id);else excludedComponents.add(id);editorDirty=true;updateDraftChecks();});
+ $("create-consolidated").addEventListener("click",e=>{const b=e.target.closest("[data-restore-component]");if(!b||busy||editorLoading)return;sourceDraft.delete(b.dataset.restoreComponent);excludedComponents.delete(b.dataset.restoreComponent);editorDirty=true;updateDraftChecks();});
  $("create-submit").addEventListener("click",createRequest);
  $("detail-actions").addEventListener("click",actionClick);$("detail-body").addEventListener("click",actionClick);
  $("detail-reload").addEventListener("click",()=>{if(!busy&&detail){const id=detail.request.id;(async()=>{try{await load();await openRequest(id);}catch(e){error(e,"detail-error");}})();}});

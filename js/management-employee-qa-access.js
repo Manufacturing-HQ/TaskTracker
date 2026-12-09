@@ -53,6 +53,7 @@
       "external_manufacturing.ship":"Confirm External Shipments to Vivid",
       "external_manufacturing.receive":"Receive External Packaging Assemblies",
       "external_manufacturing.manage":"Manage External Packaging Discrepancies / Cancellations",
+      "external_manufacturing.po":"Record External Packaging PO Reference",
       "order_resolution_center.view":"View Order Resolution Center",
       "order_resolution_center.manage_procurement":"Manage Retail Back Orders (Procurement)",
       "order_resolution_center.manage_issues":"Manage CS, Address & Key Cut Issues",

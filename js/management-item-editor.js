@@ -27,6 +27,7 @@
     item_type:"Item Type",
     inventory_planning_role:"Inventory Planning Role",
     item_category:"Item Category",
+    component_type:"Component Type",
     preferred_stock_level:"Preferred Stock Level",
     usage_classification:"Usage Classification",
     item_status:"Item Status",
@@ -87,6 +88,7 @@
       <label>Item Type<select id="oi-type"><option value="">Not Set</option><option value="Assembly" ${existingType==="Assembly"?"selected":""}>Assembly</option><option value="Inventory" ${existingType==="Inventory"?"selected":""}>Inventory</option></select></label>
       <label>Inventory Planning Role<input id="oi-planning-role" value="${esc(row?.inventory_planning_role || "")}"></label>
       <label>Item Category<input id="oi-category" value="${esc(row?.item_category || "")}"></label>
+      <label>Component Type<input id="oi-component-type" maxlength="120" value="${esc(row?.component_type || "")}" placeholder="Optional classification"></label>
       <label>Preferred Stock Level<input id="oi-preferred-stock" type="number" min="0" step="0.01" value="${esc(row?.preferred_stock_level ?? "")}"></label>
       <label>Usage Classification<input id="oi-usage-classification" value="${esc(row?.usage_classification || "")}" placeholder="A, B, C..."></label>
       <label>Make<input id="oi-make" value="${esc(row?.make || "")}"></label>
@@ -143,7 +145,7 @@
       const save = modal.querySelector('button[type="submit"]');
       save.disabled = true;
       try {
-        await rpc("save_operations_item_v5", {
+        await rpc("save_operations_item_v6", {
           p_session_token:token(),
           p_item_id:row?.id || null,
           p_item_name:modal.querySelector("#oi-name").value,
@@ -163,7 +165,8 @@
           p_allow_productive_task:productive.checked,
           p_preferred_stock_level:modal.querySelector("#oi-preferred-stock").value === "" ? null : Number(modal.querySelector("#oi-preferred-stock").value),
           p_usage_classification:modal.querySelector("#oi-usage-classification").value || null,
-          p_include_on_demand_planning:demandPlanning.checked
+          p_include_on_demand_planning:demandPlanning.checked,
+          p_component_type:modal.querySelector("#oi-component-type").value || null
         });
         modal.remove();
         document.getElementById("ops-item-refresh")?.click();
