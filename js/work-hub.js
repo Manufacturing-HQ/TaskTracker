@@ -21,6 +21,8 @@
   let projects = [];
   let activeProject = null;
   let activeProjectDetail = null;
+  let commentEdit = null;
+  let commentModerationBusy = false;
   const queuedMentionIdsByInput = new WeakMap();
   let projectCommentSort = "NEWEST";
   const projectSystemNotesVisibility = new Map();
@@ -986,7 +988,7 @@
         <div class="task-comments-head"><strong>Task Comments</strong><span class="muted">${comments.length} comment${comments.length === 1 ? "" : "s"}</span></div>
         <div class="task-comment-feed">
           ${comments.length
-            ? comments.map((update) => renderUpdate(update, !!access.can_pin_updates, false)).join("")
+            ? comments.map((update) => renderUpdate(update, !!access.can_pin_updates, false, access.can_moderate_comments === true)).join("")
             : '<div class="empty task-comment-empty">No comments on this task yet.</div>'}
         </div>
         ${access.can_comment ? `
@@ -1056,7 +1058,7 @@
             <div class="field"><label>Sort Comments</label><select id="comment-sort"><option value="NEWEST" ${projectCommentSort === "NEWEST" ? "selected" : ""}>Newest to Oldest</option><option value="OLDEST" ${projectCommentSort === "OLDEST" ? "selected" : ""}>Oldest to Newest</option></select></div>
           </div>
         </div>
-        <div id="project-feed">${sortedUpdates.map((update) => renderUpdate(update, !!access.can_pin_updates)).join("") || projectCommentEmpty}</div>
+        <div id="project-feed">${sortedUpdates.map((update) => renderUpdate(update, !!access.can_pin_updates, true, access.can_moderate_comments === true)).join("") || projectCommentEmpty}</div>
       </section>
 
       <section class="project-section project-tasks-section">
@@ -1115,6 +1117,8 @@
     $("drawer-content").querySelectorAll(".pin-update").forEach((el) => {
       el.addEventListener("click", () => togglePin(el.dataset.id, el.dataset.pinned !== "true"));
     });
+    $("drawer-content").querySelectorAll(".edit-project-comment").forEach(el => el.addEventListener("click", () => openCommentEdit(el.dataset.id)));
+    $("drawer-content").querySelectorAll(".delete-project-comment").forEach(el => el.addEventListener("click", () => deleteProjectComment(el.dataset.id, el)));
     $("show-system-notes")?.addEventListener("change", (event) => {
       projectSystemNotesVisibility.set(projectId, !!event.target.checked);
       renderProjectDrawer();
@@ -1128,7 +1132,7 @@
     $("project-comment")?.addEventListener("input", handleMentionInput);
   }
 
-  function renderUpdate(update, canPin, showTaskContext = true) {
+  function renderUpdate(update, canPin, showTaskContext = true, canModerate = false) {
     const taskLabel = showTaskContext
       ? (update.project_task_description ? `Task: ${update.project_task_description}` : "Project Comment")
       : "";
@@ -1137,11 +1141,13 @@
       ? `<div class="links">${update.attachments.map((attachment) => `<span>📎 ${esc(attachment.file_name)}</span>`).join("")}</div>`
       : "";
     const context = taskLabel ? ` · ${esc(taskLabel)}` : "";
+    const moderated = canModerate && update.update_type === "COMMENT" && Number.isInteger(update.revision);
+    const editMeta = update.edited_at ? `<span class="comment-edited" title="${esc(new Date(update.edited_at).toLocaleString())}"> · Edited${update.edited_by_name ? " by " + esc(update.edited_by_name) : ""}</span>` : "";
     return `<article class="feed-item ${update.update_type === "SYSTEM" ? "system" : ""} ${update.is_pinned ? "pinned" : ""}" data-update-id="${esc(update.update_id)}">
-      <div class="feed-meta"><strong>${esc(update.update_type === "SYSTEM" ? "System" : update.author_name || "Unknown")}</strong>${context} · ${esc(new Date(update.created_at).toLocaleString())}${pin}</div>
+      <div class="feed-meta"><strong>${esc(update.update_type === "SYSTEM" ? "System" : update.author_name || "Unknown")}</strong>${context} · ${esc(new Date(update.created_at).toLocaleString())}${pin}${editMeta}</div>
       <div class="wh-rich-output">${update.update_type === "SYSTEM" ? esc(update.body).replaceAll("\n","<br>") : rich.render(update.body)}</div>
       ${attachments}
-      ${canPin && update.update_type === "COMMENT" ? `<div style="margin-top:8px"><button class="ghost small pin-update" type="button" data-id="${esc(update.update_id)}" data-pinned="${update.is_pinned ? "true" : "false"}">${update.is_pinned ? "Unpin" : "Pin Update"}</button></div>` : ""}
+      ${update.update_type === "COMMENT" && (canPin || moderated) ? `<div class="comment-admin-actions">${canPin ? `<button class="ghost small pin-update" type="button" data-id="${esc(update.update_id)}" data-pinned="${update.is_pinned ? "true" : "false"}">${update.is_pinned ? "Unpin" : "Pin Update"}</button>` : ""}${moderated ? `<button class="ghost small edit-project-comment" type="button" data-id="${esc(update.update_id)}">Edit</button><button class="danger small delete-project-comment" type="button" data-id="${esc(update.update_id)}">Delete</button>` : ""}</div>` : ""}
     </article>`;
   }
 
@@ -1310,6 +1316,102 @@
     } catch (error) {
       showError(error);
     }
+  }
+
+
+  function moderatableComment(id) {
+    if (activeProjectDetail?.viewer_access?.can_moderate_comments !== true) return null;
+    return (activeProjectDetail.updates || []).find(u => u.update_id === id && u.update_type === "COMMENT" && Number.isInteger(u.revision)) || null;
+  }
+  function commentEditMessage(message) {
+    $("comment-edit-error").textContent = message || "";
+    $("comment-edit-error").hidden = !message;
+  }
+  function openCommentEdit(id) {
+    if (commentModerationBusy) return;
+    const update = moderatableComment(id);
+    if (!update) return;
+    commentEdit = { projectId: activeProjectDetail.project.project_id, id: update.update_id, revision: update.revision, original: update.body };
+    $("comment-edit-author").textContent = `Originally posted by ${update.author_name || "Unknown"} · ${new Date(update.created_at).toLocaleString()}`;
+    $("comment-edit-editor").innerHTML = rich.editorMarkup("comment-edit-body","Edit comment",false);
+    // The existing modal already provides a large editor; avoid nested expand overlays.
+    $("comment-edit-editor").querySelector("[data-rich-expand]")?.remove();
+    rich.enhanceAll($("comment-edit-editor"));
+    rich.set("comment-edit-body",update.body);
+    commentEditMessage("");
+    $("comment-edit-modal").hidden = false;
+    $("comment-edit-body")?.focus();
+  }
+  function closeCommentEdit() {
+    if (commentModerationBusy) return;
+    $("comment-edit-modal").hidden = true;
+    $("comment-edit-editor").innerHTML = "";
+    commentEdit = null;
+    commentEditMessage("");
+  }
+  async function refreshModeratedProject(projectId, successMessage) {
+    try {
+      if (activeProject?.project_id === projectId && $("project-drawer").classList.contains("open")) await openProjectDrawer(projectId);
+      await loadProjects();
+      setMessage(successMessage,"success");
+    } catch (error) {
+      setMessage(successMessage+" Refresh the project to see the updated comment. "+(error.message||String(error)),"error");
+    }
+  }
+  async function saveCommentEdit(event) {
+    event.preventDefault();
+    if (!commentEdit || commentModerationBusy) return;
+    const target = commentEdit;
+    const update = moderatableComment(target.id);
+    if (!update || activeProjectDetail.project.project_id !== target.projectId || update.revision !== target.revision) {
+      commentEditMessage("Comment changed or access was removed. Close and refresh the project.");
+      return;
+    }
+    const body = rich.get("comment-edit-body");
+    if (!body || !rich.plain(body)) { commentEditMessage("Comment cannot be blank."); return; }
+    if (body.length > 100000) { commentEditMessage("Comment is too long (100,000 characters maximum)."); return; }
+    // Don't convert an untouched legacy plain-text comment to rich text just by opening it.
+    if (rich.render(target.original) === rich.render(body)) { closeCommentEdit(); return; }
+    commentModerationBusy = true;
+    $("save-comment-edit").disabled = true;
+    $("cancel-comment-edit").disabled = true;
+    commentEditMessage("");
+    let saved = false;
+    try {
+      const result = await rpc("moderate_work_hub_comment", {
+        p_session_token: sessionToken, p_update_id: target.id,
+        p_expected_revision: target.revision, p_action: "EDIT", p_body: body
+      });
+      if (!result?.success) throw new Error("Comment edit was not confirmed.");
+      saved = true;
+    } catch (error) {
+      commentEditMessage(error.message || String(error));
+    } finally {
+      commentModerationBusy = false;
+      $("save-comment-edit").disabled = false;
+      $("cancel-comment-edit").disabled = false;
+    }
+    if (saved) { closeCommentEdit(); await refreshModeratedProject(target.projectId,"Comment updated."); }
+  }
+  async function deleteProjectComment(id, button) {
+    if (commentModerationBusy) return;
+    const update = moderatableComment(id);
+    if (!update) return;
+    if (!window.confirm("Delete this comment? It will be removed from the project discussion, but retained in the audit history.")) return;
+    const projectId = activeProjectDetail.project.project_id;
+    commentModerationBusy = true;
+    if (button) button.disabled = true;
+    let saved = false;
+    try {
+      const result = await rpc("moderate_work_hub_comment", {
+        p_session_token: sessionToken, p_update_id: id,
+        p_expected_revision: update.revision, p_action: "DELETE", p_body: null
+      });
+      if (!result?.success) throw new Error("Comment deletion was not confirmed.");
+      saved = true;
+    } catch (error) { showError(error); }
+    finally { commentModerationBusy = false; if (button) button.disabled = false; }
+    if (saved) await refreshModeratedProject(projectId,"Comment deleted.");
   }
 
   async function togglePin(updateId, pinned) {
@@ -1517,6 +1619,8 @@
     $("drawer-overlay").addEventListener("click", closeProjectDrawer);
     $("project-task-form").addEventListener("submit", (event) => saveProjectTask(event).catch(showError));
     $("delete-project-task").addEventListener("click", () => deleteProjectTask().catch(showError));
+    $("comment-edit-form").addEventListener("submit", saveCommentEdit);
+    $("cancel-comment-edit").addEventListener("click", closeCommentEdit);
     $("queue-completed").addEventListener("change", () => loadQueue().catch(showError));
     document.querySelectorAll("[data-close]").forEach((button) => {
       button.addEventListener("click", () => { $(button.dataset.close).hidden = true; });
