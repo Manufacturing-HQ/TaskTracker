@@ -59,6 +59,7 @@
   ];
 
   const readyStatuses = new Set(["UPDATE","NEW ASSEMBLY","NEW INVENTORY"]);
+  const readOnlyImportFields = new Set(["calculated_procurement_status","procurement_decision_date","pending_procurement_reviews","calculated_procurement_status_at","procurement_pending_count","procurement_record_count","procurement_open_count","procurement_has_decision"]);
   let importRows = [];
   let previewRows = [];
   let importFileName = "";
@@ -77,6 +78,18 @@
     backdrop.innerHTML = `<div class="ops-modal"><h2 style="margin-top:0">${esc(title)}</h2>${body}</div>`;
     document.body.appendChild(backdrop);
     return backdrop;
+  }
+
+  function calculatedProcurementField(row) {
+    if (!row) return "";
+    const storedStatus=String(row.calculated_procurement_status || "").trim() || "Unavailable";
+    const status=storedStatus==="Can't Source"?"No Longer Available":storedStatus;
+    const date=row.calculated_procurement_status_at?new Date(row.calculated_procurement_status_at):null;
+    const decisionDate=date&&!Number.isNaN(date.getTime())?date.toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"}):"";
+    const pending=Number(row.procurement_pending_count);
+    const details=[status==="Unavailable"?"Calculated procurement status could not be loaded. Refresh the Item list to retry.":decisionDate?`Latest recorded procurement decision: ${decisionDate}`:"Calculated from saved retail back order history."];
+    if (Number.isFinite(pending)&&pending>0) details.push(`${pending} open ${pending===1?"line":"lines"} awaiting review`);
+    return `<label>Calculated Procurement Status<input id="oi-calculated-procurement-status" readonly value="${esc(status)}" aria-describedby="oi-procurement-details"><span id="oi-procurement-details" class="ops-note" style="display:block;margin:6px 0 0">${esc(details.join(" · "))}</span></label>`;
   }
 
   function openItemModal(row) {
@@ -99,6 +112,7 @@
       <label>Operation Code<select id="oi-op"><option value="">None</option>${["P","SA","T"].map((x) => `<option ${x===row?.operation_code ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <label>Cycle Time (minutes)<input id="oi-cycle" type="number" min="0" step="0.0001" value="${esc(row?.item_cycle_time_minutes ?? "")}"></label>
       <label>Item Status<input id="oi-item-status" value="${esc(row?.item_status || "")}"></label>
+      ${calculatedProcurementField(row)}
       <label class="full">Build Notes<textarea id="oi-notes" rows="6">${esc(row?.build_notes || "")}</textarea></label>
       <label class="full"><input id="oi-productive" type="checkbox" ${existingAllow ? "checked" : ""}> Allow employees to select for Productive Tasks</label>
       <div id="oi-productive-note" class="full ops-note"></div>
@@ -225,7 +239,7 @@
     if (!headers.includes("internal_id")) throw new Error("The import file must contain an Internal ID column.");
     return rows.filter((values) => values.some((v) => String(v).trim() !== "")).map((values) => {
       const item = {};
-      headers.forEach((header,index) => { if (header) item[header] = values[index] ?? ""; });
+      headers.forEach((header,index) => { if (header && !readOnlyImportFields.has(header)) item[header] = values[index] ?? ""; });
       return item;
     });
   }
@@ -345,6 +359,7 @@
     section.innerHTML=`
       <div class="ops-note"><strong>Item Master Import.</strong> Internal ID is the permanent matching key. Existing Items are updated. New Items require Item Name and Item Type. New Assembly Items default to Productive Task Allowed and Demand Planning Included; new Inventory Items are blocked from both. Blank cells leave existing values unchanged. Use <strong>CLEAR</strong> to erase a nullable field.</div>
       <div class="ops-note">Supported headers: Item, Internal ID, Item Type, Inventory Planning Role, Item Category, Preferred Stock Level, Usage Classification, Make, SKU Group, WO Department, Build Type, Operation, Cycle Time, Item Status, Build Notes, Productive Task Allowed, Demand Planning Included, Status.</div>
+      <div class="ops-note">Calculated procurement status, decision date, and pending review counts in an Item Master export are for reference and are not imported.</div>
       <div class="ops-toolbar"><button id="ops-import-template" class="ghost" type="button">Download Import Template</button><input id="ops-import-file" type="file" accept=".csv,text/csv"><button id="ops-import-preview-btn" class="ghost" type="button">Preview Import</button><button id="ops-import-apply" class="primary" type="button" disabled>Apply Ready Rows</button></div>
       <div class="ops-note">To update Component Type on existing items, include Internal ID and Component Type. Blank cells preserve the existing value; enter CLEAR to remove it.</div><div id="ops-import-summary" class="ops-note">Download the template or choose a CSV file to begin.</div><div id="ops-import-table" class="ops-table-wrap"></div>`;
     document.getElementById("ops-import-template").addEventListener("click",downloadImportTemplate);
@@ -367,3 +382,4 @@
   window.TaskTrackerManagementMaster = Object.assign(window.TaskTrackerManagementMaster || {}, {openItemModal});
   watchForImportShell();
 })();
+

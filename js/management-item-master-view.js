@@ -18,6 +18,7 @@
   let sortBy = "item_name";
   let sortDir = "asc";
   let installed = false;
+  let loadSequence = 0;
   let ownershipObserver = null;
   let ownershipRepairPending = false;
 
@@ -49,6 +50,53 @@
     return `<details><summary style="cursor:pointer;font-weight:700">${esc(preview)}</summary><div style="white-space:pre-wrap;min-width:260px;max-width:520px;margin-top:8px">${esc(text)}</div></details>`;
   }
 
+  function procurementStatus(row) {
+    const status=String(row?.calculated_procurement_status || "").trim() || "Unavailable";
+    return status==="Can't Source"?"No Longer Available":status;
+  }
+
+  function procurementDecisionDate(value) {
+    if (!value) return "";
+    const date=new Date(value);
+    return Number.isNaN(date.getTime())?"":date.toLocaleString("en-US",{timeZone:"America/New_York",timeZoneName:"short"});
+  }
+
+  function procurementCell(row) {
+    const status=procurementStatus(row);
+    const decisionDate=procurementDecisionDate(row.calculated_procurement_status_at);
+    const pending=Number(row.procurement_pending_count);
+    const title=status==="Unavailable"
+      ? "Calculated procurement status could not be loaded. Refresh to retry."
+      : decisionDate?`Latest recorded procurement decision: ${decisionDate}`:"Calculated from saved retail back order history.";
+    return `<span title="${esc(title)}">${esc(status)}</span>${Number.isFinite(pending)&&pending>0?`<div class="req-muted">${esc(pending)} open ${pending===1?"line":"lines"} awaiting review</div>`:""}`;
+  }
+
+  async function withProcurementStatuses(rows) {
+    if (!rows.length) return rows;
+    let statuses=new Map();
+    const itemIds=[...new Set(rows.map((row)=>row.id).filter(Boolean))];
+    if (itemIds.length) {
+      try {
+        const data=await rpc("get_retail_item_procurement_statuses",{p_session_token:token(),p_item_ids:itemIds});
+        if (Array.isArray(data?.rows)) statuses=new Map(data.rows.map((row)=>[String(row.item_id),row]));
+      } catch {
+        // An unavailable history lookup must not be reported as an item with no history.
+      }
+    }
+    return rows.map((row)=>{
+      const status=statuses.get(String(row.id));
+      return {
+        ...row,
+        calculated_procurement_status:status?.calculated_procurement_status || "Unavailable",
+        calculated_procurement_status_at:status?.calculated_procurement_status_at ?? null,
+        procurement_pending_count:status?.procurement_pending_count ?? null,
+        procurement_record_count:status?.procurement_record_count ?? null,
+        procurement_open_count:status?.procurement_open_count ?? null,
+        procurement_has_decision:status?.procurement_has_decision ?? null
+      };
+    });
+  }
+
   function render(rows,total) {
     const host=document.getElementById("ops-items-table");
     if (!host) return;
@@ -69,6 +117,7 @@
       <td>${esc(r.operation_code||"—")}</td>
       <td>${esc(r.item_cycle_time_minutes??"—")}</td>
       <td>${esc(r.item_status||"—")}</td>
+      <td>${procurementCell(r)}</td>
       <td>${notesCell(r.build_notes)}</td>
       <td>${r.allow_productive_task?"Yes":"No"}</td>
       <td>${r.include_on_demand_planning?"Yes":"No"}</td>
@@ -76,7 +125,7 @@
       <td>${canEdit?`<button class="ghost" type="button" data-im-edit="${esc(r.id)}">Edit</button>`:"—"}</td>
     </tr>`).join("");
 
-    host.innerHTML=`<table class="ops-table" data-item-master-table="1" style="min-width:2420px"><thead><tr>
+    host.innerHTML=`<table class="ops-table" data-item-master-table="1" style="min-width:2660px"><thead><tr>
       ${sortable("Item","item_name")}
       <th>Internal ID</th>
       ${sortable("Item Type","item_type")}
@@ -90,12 +139,13 @@
       ${sortable("Build Type","build_type")}
       <th>Operation</th><th>Cycle Time</th>
       ${sortable("Item Status","item_status")}
+      <th>Calculated Procurement Status</th>
       <th>Build Notes</th>
       ${sortable("Productive Task","allow_productive_task")}
       <th>Demand Planning</th>
       ${sortable("Active","is_active")}
       <th>Action</th>
-    </tr></thead><tbody>${body||'<tr><td colspan="20" class="ops-empty">No Items found.</td></tr>'}</tbody></table>
+    </tr></thead><tbody>${body||'<tr><td colspan="21" class="ops-empty">No Items found.</td></tr>'}</tbody></table>
     <div class="req-pager"><div class="left"><span>Rows per page</span><select id="im-pagesize"><option>25</option><option>50</option><option>100</option></select><span class="req-muted">Showing ${total?page*pageSize+1:0}–${Math.min((page+1)*pageSize,total)} of ${total}</span></div><div class="right"><button class="ghost" id="im-prev" ${page<=0?"disabled":""}>Previous</button><button class="ghost" id="im-next" ${(page+1)*pageSize>=total?"disabled":""}>Next</button></div></div>`;
 
     host.querySelectorAll("[data-im-sort]").forEach((th)=>{
@@ -117,6 +167,7 @@
   async function load() {
     const host=document.getElementById("ops-items-table");
     if (!host || !token()) return;
+    const request=++loadSequence;
     try {
       const d=await rpc("search_operations_items_v2",{
         p_session_token:token(),
@@ -126,12 +177,16 @@
         p_department:document.getElementById("req-item-dept")?.value||null,
         p_sort_by:sortBy,p_sort_direction:sortDir,p_result_limit:pageSize,p_result_offset:page*pageSize
       });
+      if (request!==loadSequence) return;
+      const rows=await withProcurementStatuses(d?.records||[]);
+      if (request!==loadSequence) return;
       const f=d?.filter_options||{};
       const make=document.getElementById("req-item-make"), dept=document.getElementById("req-item-dept");
       if(make){const selected=make.value;make.innerHTML='<option value="">All Makes</option>'+(f.makes||[]).map((x)=>`<option>${esc(x)}</option>`).join("");if([...make.options].some((o)=>o.value===selected))make.value=selected;}
       if(dept){const selected=dept.value;dept.innerHTML='<option value="">All Departments</option>'+(f.departments||[]).map((x)=>`<option>${esc(x)}</option>`).join("");if([...dept.options].some((o)=>o.value===selected))dept.value=selected;}
-      render(d?.records||[],Number(d?.total_count||0));
+      render(rows,Number(d?.total_count||0));
     } catch(error) {
+      if (request!==loadSequence) return;
       host.innerHTML=`<div class="msg" data-type="error">${esc(error.message)}</div>`;
     }
   }
@@ -143,11 +198,13 @@
       p_make:document.getElementById("req-item-make")?.value||null,p_department:document.getElementById("req-item-dept")?.value||null,
       p_sort_by:sortBy,p_sort_direction:sortDir,p_result_limit:10000,p_result_offset:0
     });
-    const rows=(d?.records||[]).map((r)=>({
+    const records=await withProcurementStatuses(d?.records||[]);
+    const rows=records.map((r)=>({
       Item:r.item_name,"Internal ID":r.internal_id,"Item Type":r.item_type,"Inventory Planning Role":r.inventory_planning_role,
       "Item Category":r.item_category,"Component Type":r.component_type,"Preferred Stock Level":r.preferred_stock_level,"Usage Classification":r.usage_classification,
       Make:r.make,"SKU Group":r.sku_group,"WO Department":r.work_order_department,
       "Build Type":r.build_type,Operation:r.operation_code,"Cycle Time":r.item_cycle_time_minutes,"Item Status":r.item_status,
+      "Calculated Procurement Status":procurementStatus(r),"Procurement Decision Date":procurementDecisionDate(r.calculated_procurement_status_at),"Pending Procurement Reviews":r.procurement_pending_count??"",
       "Build Notes":r.build_notes,"Productive Task Allowed":r.allow_productive_task?"Yes":"No","Demand Planning Included":r.include_on_demand_planning?"Yes":"No",Active:r.is_active?"Active":"Inactive"
     }));
     if(!rows.length)return;
@@ -839,3 +896,4 @@
 
   waitForShell();
 })();
+
