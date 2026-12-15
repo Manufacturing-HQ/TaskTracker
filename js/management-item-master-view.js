@@ -117,6 +117,7 @@
       <td>${esc(r.operation_code||"—")}</td>
       <td>${esc(r.item_cycle_time_minutes??"—")}</td>
       <td>${esc(r.item_status||"—")}</td>
+      <td>${esc(r.ti_status||"No Data")}</td>
       <td>${procurementCell(r)}</td>
       <td>${notesCell(r.build_notes)}</td>
       <td>${r.allow_productive_task?"Yes":"No"}</td>
@@ -139,13 +140,13 @@
       ${sortable("Build Type","build_type")}
       <th>Operation</th><th>Cycle Time</th>
       ${sortable("Item Status","item_status")}
-      <th>Calculated Procurement Status</th>
+      <th>TI Status</th><th>Calculated Procurement Status</th>
       <th>Build Notes</th>
       ${sortable("Productive Task","allow_productive_task")}
       <th>Demand Planning</th>
       ${sortable("Active","is_active")}
       <th>Action</th>
-    </tr></thead><tbody>${body||'<tr><td colspan="21" class="ops-empty">No Items found.</td></tr>'}</tbody></table>
+    </tr></thead><tbody>${body||'<tr><td colspan="22" class="ops-empty">No Items found.</td></tr>'}</tbody></table>
     <div class="req-pager"><div class="left"><span>Rows per page</span><select id="im-pagesize"><option>25</option><option>50</option><option>100</option></select><span class="req-muted">Showing ${total?page*pageSize+1:0}–${Math.min((page+1)*pageSize,total)} of ${total}</span></div><div class="right"><button class="ghost" id="im-prev" ${page<=0?"disabled":""}>Previous</button><button class="ghost" id="im-next" ${(page+1)*pageSize>=total?"disabled":""}>Next</button></div></div>`;
 
     host.querySelectorAll("[data-im-sort]").forEach((th)=>{
@@ -203,7 +204,7 @@
       Item:r.item_name,"Internal ID":r.internal_id,"Item Type":r.item_type,"Inventory Planning Role":r.inventory_planning_role,
       "Item Category":r.item_category,"Component Type":r.component_type,"Preferred Stock Level":r.preferred_stock_level,"Usage Classification":r.usage_classification,
       Make:r.make,"SKU Group":r.sku_group,"WO Department":r.work_order_department,
-      "Build Type":r.build_type,Operation:r.operation_code,"Cycle Time":r.item_cycle_time_minutes,"Item Status":r.item_status,
+      "Build Type":r.build_type,Operation:r.operation_code,"Cycle Time":r.item_cycle_time_minutes,"Item Status":r.item_status,"TI Status":r.ti_status||"No Data",
       "Calculated Procurement Status":procurementStatus(r),"Procurement Decision Date":procurementDecisionDate(r.calculated_procurement_status_at),"Pending Procurement Reviews":r.procurement_pending_count??"",
       "Build Notes":r.build_notes,"Productive Task Allowed":r.allow_productive_task?"Yes":"No","Demand Planning Included":r.include_on_demand_planning?"Yes":"No",Active:r.is_active?"Active":"Inactive"
     }));
