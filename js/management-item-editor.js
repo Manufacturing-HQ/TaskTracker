@@ -99,14 +99,17 @@
     const existingAllow = row ? row.allow_productive_task !== false : true;
     const existingDemand = row ? row.include_on_demand_planning !== false : true;
     const modal = modalShell(row ? "Edit Item" : "New Item", `<form id="ops-item-form" class="ops-form-grid" data-item-editor="1">
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">Item Identity &amp; Classification</div>
       <label>Item Name<input id="oi-name" required value="${esc(row?.item_name || "")}"></label>
       <label>Internal ID<input id="oi-internal" required value="${esc(row?.internal_id || "")}"></label>
       <label>Item Type<select id="oi-type"><option value="">Not Set</option><option value="Assembly" ${existingType==="Assembly"?"selected":""}>Assembly</option><option value="Inventory" ${existingType==="Inventory"?"selected":""}>Inventory</option></select></label>
       <label>Inventory Planning Role<input id="oi-planning-role" value="${esc(row?.inventory_planning_role || "")}"></label>
       <label>Item Category<input id="oi-category" value="${esc(row?.item_category || "")}"></label>
       <label>Component Type<input id="oi-component-type" maxlength="120" value="${esc(row?.component_type || "")}" placeholder="Optional classification"></label>
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">Inventory &amp; Demand Planning</div>
       <label>Preferred Stock Level<input id="oi-preferred-stock" type="number" min="0" step="0.01" value="${esc(row?.preferred_stock_level ?? "")}"></label>
       <label>Usage Classification<input id="oi-usage-classification" value="${esc(row?.usage_classification || "")}" placeholder="A, B, C..."></label>
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">Production &amp; Build Setup</div>
       <label>Make<input id="oi-make" value="${esc(row?.make || "")}"></label>
       <label>SKU Group<input id="oi-sku" value="${esc(row?.sku_group || "")}"></label>
       <label>WO Department<input id="oi-dept" value="${esc(row?.work_order_department || "")}"></label>
@@ -115,6 +118,16 @@
       <label>Cycle Time (minutes)<input id="oi-cycle" type="number" min="0" step="0.0001" value="${esc(row?.item_cycle_time_minutes ?? "")}"></label>
       <label>Item Status<input id="oi-item-status" value="${esc(row?.item_status || "")}"></label>
       ${calculatedProcurementField(row)}
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">Transponder Island &amp; Historical Sourcing</div>
+      <label>TI Status<input id="oi-ti-status" maxlength="120" value="${esc(row?.ti_status || "No Data")}" placeholder="No Data"></label>
+      <label>Transponder Island Part Number<input id="oi-ti-part" maxlength="250" value="${esc(row?.transponder_island_part_number || "")}"></label>
+      <label class="full">Transponder Island Link<input id="oi-ti-url" type="url" maxlength="2048" value="${esc(row?.transponder_island_link || "")}" placeholder="https://..."></label>
+      <div class="full ops-note">TI Status is historical and informational only. It does not automatically change purchasing or sales-order decisions.</div>
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">External Packaging / Production Defaults</div>
+      <label class="full"><input id="oi-external-eligible" type="checkbox" ${row?.external_packaging_eligible ? "checked" : ""}> Eligible for External Packaging</label>
+      <label>External Packaging Case Quantity<input id="oi-external-case" type="number" min="1" max="1000000" step="1" value="${esc(row?.external_packaging_case_quantity ?? "")}"></label>
+      <label class="full">External Packaging Instructions<textarea id="oi-external-instructions" rows="3" maxlength="4000">${esc(row?.external_packaging_instructions || "")}</textarea></label>
+      <div class="full" style="font-size:13px;font-weight:900;border-bottom:1px solid #cbd5e1;padding:5px 0">Work Instructions &amp; Access</div>
       <label class="full">Build Notes<textarea id="oi-notes" rows="6">${esc(row?.build_notes || "")}</textarea></label>
       <label class="full"><input id="oi-productive" type="checkbox" ${existingAllow ? "checked" : ""}> Allow employees to select for Productive Tasks</label>
       <div id="oi-productive-note" class="full ops-note"></div>
@@ -162,28 +175,37 @@
       const save = modal.querySelector('button[type="submit"]');
       save.disabled = true;
       try {
-        await rpc("save_operations_item_v6", {
+        await rpc("save_operations_item_editor", {
           p_session_token:token(),
-          p_item_id:row?.id || null,
-          p_item_name:modal.querySelector("#oi-name").value,
-          p_internal_id:modal.querySelector("#oi-internal").value,
-          p_sku_group:modal.querySelector("#oi-sku").value || null,
-          p_work_order_department:modal.querySelector("#oi-dept").value || null,
-          p_make:modal.querySelector("#oi-make").value || null,
-          p_item_cycle_time_minutes:modal.querySelector("#oi-cycle").value === "" ? null : Number(modal.querySelector("#oi-cycle").value),
-          p_build_type:modal.querySelector("#oi-build").value || null,
-          p_operation_code:modal.querySelector("#oi-op").value || null,
-          p_is_active:modal.querySelector("#oi-active").checked,
-          p_item_type:type.value || null,
-          p_inventory_planning_role:modal.querySelector("#oi-planning-role").value || null,
-          p_item_category:modal.querySelector("#oi-category").value || null,
-          p_item_status:modal.querySelector("#oi-item-status").value || null,
-          p_build_notes:modal.querySelector("#oi-notes").value || null,
-          p_allow_productive_task:productive.checked,
-          p_preferred_stock_level:modal.querySelector("#oi-preferred-stock").value === "" ? null : Number(modal.querySelector("#oi-preferred-stock").value),
-          p_usage_classification:modal.querySelector("#oi-usage-classification").value || null,
-          p_include_on_demand_planning:demandPlanning.checked,
-          p_component_type:modal.querySelector("#oi-component-type").value || null
+          p_fields:{
+          item_id:row?.id || null,
+          expected_updated_at:row?.updated_at || null,
+          item_name:modal.querySelector("#oi-name").value,
+          internal_id:modal.querySelector("#oi-internal").value,
+          sku_group:modal.querySelector("#oi-sku").value || null,
+          work_order_department:modal.querySelector("#oi-dept").value || null,
+          make:modal.querySelector("#oi-make").value || null,
+          item_cycle_time_minutes:modal.querySelector("#oi-cycle").value === "" ? null : Number(modal.querySelector("#oi-cycle").value),
+          build_type:modal.querySelector("#oi-build").value || null,
+          operation_code:modal.querySelector("#oi-op").value || null,
+          is_active:modal.querySelector("#oi-active").checked,
+          item_type:type.value || null,
+          inventory_planning_role:modal.querySelector("#oi-planning-role").value || null,
+          item_category:modal.querySelector("#oi-category").value || null,
+          item_status:modal.querySelector("#oi-item-status").value || null,
+          build_notes:modal.querySelector("#oi-notes").value || null,
+          allow_productive_task:productive.checked,
+          preferred_stock_level:modal.querySelector("#oi-preferred-stock").value === "" ? null : Number(modal.querySelector("#oi-preferred-stock").value),
+          usage_classification:modal.querySelector("#oi-usage-classification").value || null,
+          include_on_demand_planning:demandPlanning.checked,
+          component_type:modal.querySelector("#oi-component-type").value || null,
+          ti_status:modal.querySelector("#oi-ti-status").value.trim() || "No Data",
+          transponder_island_part_number:modal.querySelector("#oi-ti-part").value.trim() || null,
+          transponder_island_link:modal.querySelector("#oi-ti-url").value.trim() || null,
+          external_packaging_eligible:modal.querySelector("#oi-external-eligible").checked,
+          external_packaging_case_quantity:modal.querySelector("#oi-external-case").value === "" ? null : Number(modal.querySelector("#oi-external-case").value),
+          external_packaging_instructions:modal.querySelector("#oi-external-instructions").value.trim() || null
+          }
         });
         modal.remove();
         document.getElementById("ops-item-refresh")?.click();
