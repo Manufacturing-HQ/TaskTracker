@@ -11,7 +11,7 @@
   function num(v,d=1){if(v===null||v===undefined||v==="")return"—";const n=Number(v);return Number.isFinite(n)?n.toLocaleString(undefined,{maximumFractionDigits:d}):"—"}
   function hours(v){const n=Number(v);return Number.isFinite(n)?`${(n/60).toFixed(1)}h`:"—"}
   function duration(v){const n=Math.round(Number(v));if(!Number.isFinite(n))return"—";if(n<60)return`${n} min`;const h=Math.floor(n/60),m=n%60;return m?`${h}h ${m}m`:`${h}h`}
-  function labelStatus(s){return({GOOD_DATA:"Good Data",NEEDS_REVIEW:"Needs Review",INCOMPLETE_DATA:"Incomplete Data",NOT_YET_USING_TRACKER:"Not Yet Using Tracker",NO_ACTIVITY:"No Activity"})[s]||s||"—"}
+  function labelStatus(s){return({GOOD_DATA:"Good Data",NEEDS_REVIEW:"Needs Review",INCOMPLETE_DATA:"Incomplete Data",NOT_YET_USING_TRACKER:"Not Yet Using Tracker",NO_ACTIVITY:"No Activity",COMPLETED:"Completed",PENDING:"Pending"})[s]||s||"—"}
   function statusClass(s){return s==="GOOD_DATA"?"good":s==="NEEDS_REVIEW"?"review":s==="INCOMPLETE_DATA"?"bad":s==="NOT_YET_USING_TRACKER"?"info":"neutral"}
   function badge(s){return `<span class="status ${statusClass(s)}">${esc(labelStatus(s))}</span>`}
   function easternDate(){return new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())}
