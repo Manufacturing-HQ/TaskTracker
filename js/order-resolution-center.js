@@ -5,7 +5,7 @@
   if(!config||!window.supabase){$("access-message").textContent="Task Tracker configuration failed to load.";return;}
   const client=window.supabase.createClient(config.supabaseUrl,config.supabasePublishableKey,{auth:{autoRefreshToken:false,persistSession:false,detectSessionInUrl:false}});
   const definitions={
-    RETAIL_BACKORDER:{title:"Retail Back Orders",hash:"retail-back-orders",description:"Persistent Procurement escalations. Current Item Status may change without removing the record.",statuses:["Pending Procurement Review","Out of Stock","Can't Source","Purchase Price Too High","Ordered","Invalid","Covered in House","Solid Keys","Web Order"]},
+    RETAIL_BACKORDER:{title:"Retail Back Orders",hash:"retail-back-orders",description:"Persistent Procurement escalations. Current Item Status may change without removing the record.",statuses:["Pending Procurement Review","Review","Out of Stock","Can't Source","Purchase Price Too High","Ordered","Invalid","Covered in House","Solid Keys","Web Order"]},
     CS_OUT_OF_STOCK:{title:"Out of Stock - Customer Service",hash:"out-of-stock-cs",description:"Coordinate substitutes, customer responses and order updates.",statuses:["Pending Review","Awaiting Customer Response","Order Updated","Cancel","Resolved"]},
     ADDRESS:{title:"Address Issues",hash:"address-issues",description:"One issue per order. Assign responsibility and retain every comment.",statuses:["Pending Review","Awaiting Customer Response","Address Updated","Cancel","Resolved"]},
     KEY_CUT:{title:"Key Cut Issues",hash:"key-cut-issues",description:"Add an order or an affected order line, then track assignment and resolution.",statuses:["Pending Review","Awaiting Customer Response","Information Updated","Cancel","Resolved"]}
