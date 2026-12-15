@@ -437,6 +437,7 @@
     $("supplier-save").disabled=!editable;
     $("supplier-current-link").innerHTML=supplierLink(r.transponder_island_link);
     $("supplier-last-price").textContent=unitPrice(r.last_purchase_unit_price)+(r.last_purchase_price_at?" · "+time(r.last_purchase_price_at):"");
+    $("supplier-ti-status").innerHTML=tiBadge(r.ti_status);
     $("supplier-procurement-status").innerHTML=calculatedStatus(r);
     $("supplier-note").textContent=!r.master_item_id?"This record is not linked to a master item. Supplier details cannot be saved until it is linked.":editable?"These fields are saved on the master item and shared with every back order for this SKU.":"Read-only access.";
     message("","info","supplier-error");$("supplier-dialog").showModal();
