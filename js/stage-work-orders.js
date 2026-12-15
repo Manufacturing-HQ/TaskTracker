@@ -544,22 +544,20 @@
     if(!csv) throw new Error("CSV export is unavailable.");
 
     const selected=queue.filter((row)=>ids.has(String(row.id)));
+    const exportDate=new Date().toLocaleDateString("en-US",{timeZone:"America/New_York"});
     const headers=[
       "External ID","Date Created","Work Order Type","Item","Quantity",
-      "Work Order Job Type","Priority Department","Work Order Memo",
-      "Created By","Import Date"
+      "Work Order Job Type","Priority Department","Work Order Memo"
     ];
     const values=selected.map((row)=>[
       row.external_id,
-      dateText(row.date_created),
+      exportDate,
       row.work_order_type,
       row.item_name,
       row.quantity,
       row.work_order_job_type,
       row.priority_department,
-      row.work_order_memo,
-      row.created_by,
-      row.import_date ? dateText(row.import_date) : ""
+      row.work_order_memo
     ]);
     csv.download("work-orders-pending-import.csv",headers,values);
   }

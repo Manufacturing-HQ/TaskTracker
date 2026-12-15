@@ -778,10 +778,11 @@
   function exportQueue() {
     if (!queueRows.length) throw new Error("There are no pending Work Orders to export.");
     if (!csv) throw new Error("CSV export is unavailable.");
-    const headers=["External ID","Date Created","Work Order Type","Item","Quantity","Work Order Job Type","Priority Department","Work Order Memo","Created By","Import Date"];
+    const exportDate=new Date().toLocaleDateString("en-US",{timeZone:"America/New_York"});
+    const headers=["External ID","Date Created","Work Order Type","Item","Quantity","Work Order Job Type","Priority Department","Work Order Memo"];
     const rows=queueRows.map((r)=>[
-      r.external_id,r.date_created,r.work_order_type,r.item_name,r.quantity,r.work_order_job_type,
-      r.priority_department,r.work_order_memo,r.created_by,""
+      r.external_id,exportDate,r.work_order_type,r.item_name,r.quantity,r.work_order_job_type,
+      r.priority_department,r.work_order_memo
     ]);
     csv.download("work-order-staging-pending.csv",headers,rows);
   }
