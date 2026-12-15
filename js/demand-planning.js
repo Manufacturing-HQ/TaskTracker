@@ -23,8 +23,10 @@
   const pageSize = 100;
   let sortKey = "target_demand";
   let sortDir = "desc";
-  const optionalColumns = new Set();
   const hiddenDemandItems = new Set();
+  let columnOrder = [];
+  let visibleColumnKeys = new Set();
+  let savedLayoutSignature = "";
 
   const columns = [
     {key:"copy",label:"Actions",sort:false,width:112},
@@ -189,8 +191,86 @@
     fillSelect("filter-sku",unique(demandRows,"sku_group"),"All");
   }
 
-  function visibleColumns() {
-    return columns.filter((c)=>!c.optional || optionalColumns.has(c.optional));
+  const defaultColumnKeys=columns.filter((c)=>!c.optional).map((c)=>c.key);
+  const knownColumnKeys=new Set(columns.map((c)=>c.key));
+  const columnByKey=new Map(columns.map((c)=>[c.key,c]));
+  function normalizeLayout(raw) {
+    const selected=Array.isArray(raw) ? raw.filter((key)=>typeof key==="string" && knownColumnKeys.has(key)) : defaultColumnKeys;
+    const keys=[...new Set(selected)];
+    return keys.length ? keys : [...defaultColumnKeys];
+  }
+  function setColumnLayout(keys) {
+    const valid=normalizeLayout(keys);
+    visibleColumnKeys=new Set(valid);
+    columnOrder=[...valid,...columns.map((c)=>c.key).filter((key)=>!visibleColumnKeys.has(key))];
+    renderColumnPicker();
+    renderDemand();
+  }
+  function currentColumnKeys(){return columnOrder.filter((key)=>visibleColumnKeys.has(key));}
+  function visibleColumns(){return currentColumnKeys().map((key)=>columnByKey.get(key));}
+  function renderColumnPicker() {
+    const host=$("column-picker-list");
+    if (!host) return;
+    host.innerHTML=columnOrder.map((key,index)=>{
+      const c=columnByKey.get(key);
+      return '<div class="column-picker-row" data-layout-key="'+esc(key)+'">'+
+        '<label><input type="checkbox" data-layout-visible="'+esc(key)+'" '+(visibleColumnKeys.has(key)?'checked':'')+'> '+esc(c.label)+'</label>'+
+        '<div class="column-picker-move"><button class="secondary" type="button" data-layout-up="'+esc(key)+'" '+(index===0?'disabled':'')+' aria-label="Move '+esc(c.label)+' up">↑</button>'+
+        '<button class="secondary" type="button" data-layout-down="'+esc(key)+'" '+(index===columnOrder.length-1?'disabled':'')+' aria-label="Move '+esc(c.label)+' down">↓</button></div></div>';
+    }).join("");
+    host.querySelectorAll("[data-layout-visible]").forEach((input)=>input.addEventListener("change",()=>{
+      const key=input.dataset.layoutVisible;
+      if (input.checked) visibleColumnKeys.add(key);
+      else {
+        if (visibleColumnKeys.size===1){input.checked=true;setMessage("Keep at least one column visible.","warn");return;}
+        visibleColumnKeys.delete(key);
+      }
+      renderColumnPicker();renderDemand();updateColumnSaveStatus();
+    }));
+    for(const direction of ["up","down"]){
+      host.querySelectorAll("[data-layout-"+direction+"]").forEach((button)=>button.addEventListener("click",()=>{
+        const key=button.dataset["layout"+(direction==="up"?"Up":"Down")];
+        const i=columnOrder.indexOf(key),j=i+(direction==="up"?-1:1);
+        if(j<0||j>=columnOrder.length)return;
+        [columnOrder[i],columnOrder[j]]=[columnOrder[j],columnOrder[i]];
+        renderColumnPicker();renderDemand();updateColumnSaveStatus();
+      }));
+    }
+    $("column-picker-count").textContent=visibleColumnKeys.size+" of "+columns.length+" columns visible";
+  }
+  function updateColumnSaveStatus(text) {
+    const label=$("column-layout-status");
+    if(!label)return;
+    label.textContent=text || (JSON.stringify(currentColumnKeys())===savedLayoutSignature ? "Saved layout" : "Unsaved layout changes");
+  }
+  async function loadSavedColumnLayout(){
+    const result=await rpc("get_demand_planning_column_layout",{p_session_token:token});
+    const keys=normalizeLayout(result);
+    setColumnLayout(keys);
+    savedLayoutSignature=JSON.stringify(keys);
+    updateColumnSaveStatus(result===null?"Using default layout":"Saved layout");
+  }
+  async function saveColumnLayout(){
+    const keys=currentColumnKeys();
+    const button=$("column-layout-save");
+    button.disabled=true;
+    try{
+      await rpc("save_demand_planning_column_layout",{p_session_token:token,p_column_keys:keys});
+      savedLayoutSignature=JSON.stringify(keys);
+      updateColumnSaveStatus("Saved to your employee profile");
+      setMessage("Your Demand Dashboard column layout was saved.","success");
+    } finally {button.disabled=false;}
+  }
+  async function resetColumnLayout(){
+    const button=$("column-layout-reset");
+    button.disabled=true;
+    try{
+      await rpc("reset_demand_planning_column_layout",{p_session_token:token});
+      setColumnLayout(defaultColumnKeys);
+      savedLayoutSignature=JSON.stringify(defaultColumnKeys);
+      updateColumnSaveStatus("Default layout restored");
+      setMessage("The default column layout was restored.","success");
+    } finally {button.disabled=false;}
   }
 
   function filteredRows() {
@@ -819,6 +899,8 @@
       if (!can("demand_planning.view")) throw new Error("You do not have permission to view Demand Planning.");
       $("app").hidden=false;
       applyPermissionUi();
+      setColumnLayout(defaultColumnKeys);
+      await loadSavedColumnLayout();
       await loadData();
     } catch (error) {
       $("app").hidden=true;
@@ -831,13 +913,14 @@
     $(id)?.addEventListener(id==="demand-search"?"input":"change",()=>{demandPage=1;renderDemand();});
   });
 
-  document.querySelectorAll("[data-col-toggle]").forEach((box)=>{
-    box.addEventListener("change",()=>{
-      if (box.checked) optionalColumns.add(box.dataset.colToggle);
-      else optionalColumns.delete(box.dataset.colToggle);
-      renderDemand();
-    });
+  $("column-picker-toggle").addEventListener("click",()=>{
+    const panel=$("column-picker-panel");
+    panel.hidden=!panel.hidden;
+    $("column-picker-toggle").setAttribute("aria-expanded",String(!panel.hidden));
   });
+  $("column-layout-show-all").addEventListener("click",()=>{visibleColumnKeys=new Set(columns.map(c=>c.key));renderColumnPicker();renderDemand();updateColumnSaveStatus();});
+  $("column-layout-save").addEventListener("click",()=>saveColumnLayout().catch(showError));
+  $("column-layout-reset").addEventListener("click",()=>resetColumnLayout().catch(showError));
 
   $("demand-prev").addEventListener("click",()=>{if(demandPage>1){demandPage--;renderDemand();}});
   $("demand-next").addEventListener("click",()=>{const pages=Math.ceil(filteredRows().length/pageSize);if(demandPage<pages){demandPage++;renderDemand();}});
