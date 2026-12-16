@@ -199,6 +199,8 @@
     $("side-meta").textContent = [bootstrap.viewer.role, bootstrap.viewer.department].filter(Boolean).join(" · ");
     hydrateControls();
     configureNavigation();
+    $("hold-waiting-filter").innerHTML='<option value="">All Waiting On</option>'+(bootstrap.waiting_options||[]).map(w=>`<option value="${esc(w.waiting_on_code)}">${esc(w.waiting_on_name)}</option>`).join("");
+    syncItemChangeView();
     await Promise.all([loadNotifications(), loadRequests()]);
 
     const deepLinkId = new URLSearchParams(window.location.search).get("request_id");
@@ -222,6 +224,7 @@
   }
 
   async function loadRequests() {
+    if(isHoldView()){await loadHoldDashboard();return;}
     setMessage("");
     $("request-body").innerHTML = '<tr><td colspan="11" class="empty">Loading Change Requests...</td></tr>';
     try {
@@ -360,8 +363,8 @@
     note.hidden = false;
     note.dataset.type = "info";
     note.textContent = bootstrap.viewer.can_authorize_hold
-      ? "Because your role can authorize production holds, submitting this Item Hold request will immediately create a Confirmed Hold for the selected Items."
-      : "This will create a Tentative Hold only. Inventory can see the warning, but work-order generation is not blocked until an authorized Supervisor, Manager, or Administrator confirms it.";
+      ? "Because your role can authorize production holds, submitting creates a Confirmed Hold record. All four production flags start Pending; set specific flags to On Hold to restrict those job types."
+      : "This will create a Tentative Hold only. Inventory can see the warning. An authorized hold user can set the applicable production flags to On Hold.";
   }
 
   function renderSelectedItems(map, hostId) {
@@ -492,16 +495,18 @@
   }
 
   function itemLinesSection(detail) {
-    const selectable = detail.viewer.can_manage_ticket && !detail.request.is_legacy_read_only;
+    const productionFlags=detail.request.is_hold_category;
+    const selectable = (detail.viewer.can_manage_ticket||(productionFlags&&detail.viewer.can_authorize_hold)) && !detail.request.is_legacy_read_only;
     const rows = (detail.items || []).map((item) => `<tr>
       <td>${selectable ? `<input type="checkbox" class="line-select" value="${esc(item.request_item_id)}">` : ""}</td>
       <td><strong>${esc(item.item_name)}</strong><div class="muted" style="font-size:10px">${esc(item.internal_id)}</div>${item.related_item_name ? `<div style="font-size:11px;margin-top:4px">Component: ${esc(item.related_item_name)}${item.related_action ? ` · ${esc(item.related_action)}` : ""}</div>` : ""}</td>
       <td>${statusPill(item.line_status)}</td>
-      <td>${holdPill(item.hold_state, item.operational_hold_active)}</td>
+      <td>${holdPill(item.hold_state, productionFlags?item.production_hold_active:item.operational_hold_active)}${productionFlags&&item.operational_hold_active&&!item.production_hold_active?'<div class="muted">Another active ticket</div>':""}</td>
+      ${productionFlags?productionHoldFields.map(([key])=>`<td>${flagBadge(item[key])}</td>`).join(""):""}
       <td>${esc(item.resolution || "")}</td>
       <td>${esc(item.updated_by_name || "")}${item.updated_at ? `<div class="muted" style="font-size:10px">${esc(dateTime(item.updated_at))}</div>` : ""}</td>
     </tr>`).join("");
-    return `<section class="ticket-section"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px"><div><h3 style="margin:0">Item Lines</h3><div class="muted" style="font-size:12px">Ticket workflow and production-hold state are separate. Only Confirmed Hold is a hard operational stop.</div></div>${selectable ? '<button id="toggle-add-items" class="ghost small">+ Add Items</button>' : ""}</div>${lineWorkflowToolbar(detail)}${selectable ? '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:850"><input id="select-all-lines" type="checkbox" style="width:16px;height:16px;vertical-align:middle"> Select all item lines</label></div>' : ""}<div class="table-wrap line-table"><table><thead><tr><th style="width:42px"></th><th>Item</th><th>Status</th><th>Hold State</th><th>Resolution</th><th>Last Updated</th></tr></thead><tbody>${rows}</tbody></table></div>${selectable ? `<div id="add-items-wrap" class="composer" hidden style="margin-top:11px"><strong>Add Items to this Request</strong><div class="field item-search-box"><label>Search Item Master</label><input id="add-item-search" type="search" autocomplete="off" placeholder="Start typing an Item or Internal ID"><div id="add-item-results" class="search-results" hidden></div><div id="add-selected-items" class="selected-items"></div></div><div style="display:flex;justify-content:flex-end;margin-top:9px"><button id="save-added-items" class="primary small">Add Selected Items</button></div></div>` : ""}</section>`;
+    return `<section class="ticket-section"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:10px"><div><h3 style="margin:0">Item Lines</h3><div class="muted" style="font-size:12px">Ticket workflow and production-hold state are separate. Confirmed holds block only the selected production flags; unknown job types remain restricted.</div></div>${detail.viewer.can_manage_ticket ? '<button id="toggle-add-items" class="ghost small">+ Add Items</button>' : ""}</div>${lineWorkflowToolbar(detail)}${productionHoldToolbar(detail)}${selectable ? '<div style="margin-bottom:7px"><label style="font-size:12px;font-weight:850"><input id="select-all-lines" type="checkbox" style="width:16px;height:16px;vertical-align:middle"> Select all item lines</label></div>' : ""}<div class="table-wrap line-table ${productionFlags?"production-hold-line-table":""}"><table><thead><tr><th style="width:42px"></th><th>Item</th><th>Status</th><th>Hold State</th>${productionFlags?productionHoldFields.map(([,label])=>`<th>${esc(label)}</th>`).join(""):""}<th>Resolution</th><th>Last Updated</th></tr></thead><tbody>${rows}</tbody></table></div>${detail.viewer.can_manage_ticket ? `<div id="add-items-wrap" class="composer" hidden style="margin-top:11px"><strong>Add Items to this Request</strong><div class="field item-search-box"><label>Search Item Master</label><input id="add-item-search" type="search" autocomplete="off" placeholder="Start typing an Item or Internal ID"><div id="add-item-results" class="search-results" hidden></div><div id="add-selected-items" class="selected-items"></div></div><div style="display:flex;justify-content:flex-end;margin-top:9px"><button id="save-added-items" class="primary small">Add Selected Items</button></div></div>` : ""}</section>`;
   }
 
   function attachmentHtml(attachment) {
@@ -545,6 +550,7 @@
   function bindDrawerEvents() {
     $("save-routing")?.addEventListener("click", saveRouting);
     $("apply-line-workflow")?.addEventListener("click", applyLineWorkflow);
+    $("apply-production-holds")?.addEventListener("click",applyProductionHolds);
     $("select-all-lines")?.addEventListener("change", (event) => document.querySelectorAll(".line-select").forEach((box) => { box.checked = event.target.checked; }));
     $("toggle-add-items")?.addEventListener("click", () => { $("add-items-wrap").hidden = !$("add-items-wrap").hidden; if (!$("add-items-wrap").hidden) $("add-item-search").focus(); });
     $("save-added-items")?.addEventListener("click", saveAddedItems);
@@ -870,6 +876,125 @@
     }
   }
 
+  // On Hold Dashboard: one row per actual item id, with ticket details and independent order totals.
+  const productionHoldFields = [
+    ["aftermarket_hold","Aftermarket"],["build_line_hold","Build Line"],["priority_standard_hold","Priority Standard / NIB"],["solid_keys_hold","Solid Keys"]
+  ];
+  const flagLabel = v => ({PENDING:"Pending",ON_HOLD:"On Hold",RESOLVED:"Resolved"}[v]||"Pending");
+  const flagBadge = v => `<span class="production-flag flag-${esc(v||"PENDING")}">${esc(flagLabel(v))}</span>`;
+  let holdDashboardData=null,holdLoadSequence=0;
+  const isHoldView=()=>String(location.hash||"").toLowerCase()==="#on-hold";
+  function syncItemChangeView(){
+    const holds=isHoldView();
+    $("history-panel").hidden=holds;$("on-hold-panel").hidden=!holds;
+    $("page-title").textContent=holds?"On Hold Dashboard":"Change Request History";
+    $("page-subtitle").textContent=holds?"Unique items, active production restrictions, associated tickets, and order exposure.":"One visible record of item changes, decisions, ownership, and production holds.";
+    $("export-history").hidden=holds;$("export-holds").hidden=!holds;
+    $("show-holds").classList.toggle("active",holds);$("show-history").classList.toggle("active",!holds);
+  }
+  async function loadHoldDashboard(){
+    const seq=++holdLoadSequence, token=sessionToken;
+    $("on-hold-body").innerHTML='<tr><td colspan="14" class="empty">Loading production holds…</td></tr>';
+    $("export-holds").disabled=true;
+    try{
+      const data=await rpc("get_item_on_hold_dashboard",{p_session_token:token});
+      if(seq!==holdLoadSequence||token!==sessionToken)return;
+      holdDashboardData=data;
+      $("export-holds").disabled=false;renderHoldDashboard();
+    }catch(e){
+      if(seq!==holdLoadSequence)return;
+      holdDashboardData=null;$("hold-summary").innerHTML="";$("hold-freshness").textContent="";
+      $("on-hold-body").innerHTML=`<tr><td colspan="14" class="empty">${esc(e.message||String(e))}</td></tr>`;
+    }
+  }
+  const quantityText=v=>v===null||v===undefined?"—":Number(v).toLocaleString("en-US",{maximumFractionDigits:2});
+  const holdAge=r=>r.confirmed_at?Math.max(0,Math.floor((Date.now()-new Date(r.confirmed_at).getTime())/86400000)):null;
+  function holdFilteredRows(){
+    const rows=Array.isArray(holdDashboardData?.rows)?holdDashboardData.rows:[];
+    const search=$("hold-search").value.trim().toLowerCase(),type=$("hold-view-filter").value,flag=$("hold-flag-filter").value,flagStatus=$("hold-flag-status").value,wait=$("hold-waiting-filter").value,orders=$("hold-order-filter").value;
+    const result=rows.filter(r=>{
+      if(type==="CONFIRMED"&&!r.confirmed_hold)return false;
+      if(type==="TENTATIVE"&&!(Number(r.tentative_count)>0))return false;
+      if(type==="PENDING"&&!productionHoldFields.some(([k])=>r[k]==="PENDING"))return false;
+      if(flag && r[flag]!==flagStatus)return false;
+      if(wait && !(r.ticket_rows||[]).some(t=>t.waiting_on_code===wait))return false;
+      if(orders==="WITH_ORDERS"&&![r.sales_order_qty,r.priority_sales_qty,r.priority_transfer_qty].some(n=>Number(n)>0))return false;
+      if(orders==="NO_AVAILABLE" && (r.available===null||r.available===undefined||Number(r.available)>0))return false;
+      if(search && ![r.item_name,r.internal_id,r.hold_reasons,r.fallback_reason,r.waiting_on,r.owners,...(r.ticket_rows||[]).map(t=>t.request_number)].some(v=>String(v||"").toLowerCase().includes(search)))return false;
+      return true;
+    });
+    const sort=$("hold-sort").value;
+    const number=(v)=>v===null||v===undefined?-Infinity:Number(v);
+    const descending=(a,b)=>number(a)===number(b)?0:number(a)>number(b)?-1:1;
+    result.sort((a,b)=>{
+      if(sort==="SALES"){const diff=descending(a.sales_order_qty,b.sales_order_qty);if(diff)return diff;}
+      if(sort==="TRANSFER"){const diff=descending(a.priority_transfer_qty,b.priority_transfer_qty);if(diff)return diff;}
+      if(sort==="AGE"){const diff=descending(holdAge(a),holdAge(b));if(diff)return diff;}
+      if(sort==="STOCK"){const av=a.available==null?Infinity:Number(a.available),bv=b.available==null?Infinity:Number(b.available);if(av!==bv)return av<bv?-1:1;}
+      return String(a.item_name||"").localeCompare(String(b.item_name||""),undefined,{numeric:true});
+    });
+    return result;
+  }
+  function renderHoldDashboard(){
+    const data=holdDashboardData;
+    $("hold-flag-status").disabled=!$("hold-flag-filter").value;
+    if(!data)return;
+    const access=data.access||{},all=data.rows||[],rows=holdFilteredRows();
+    const confirmed=all.filter(r=>r.confirmed_hold).length,tentativeOnly=all.filter(r=>!r.confirmed_hold&&Number(r.tentative_count)>0).length,withOrders=all.filter(r=>[r.sales_order_qty,r.priority_sales_qty,r.priority_transfer_qty].some(n=>Number(n)>0)).length;
+    $("hold-summary").innerHTML=`<div class="hold-metric"><strong>${confirmed}</strong><span>Confirmed items</span></div><div class="hold-metric"><strong>${tentativeOnly}</strong><span>Tentative only</span></div><div class="hold-metric"><strong>${access.sales||access.priority?withOrders:"—"}</strong><span>With order exposure</span></div><div class="hold-metric"><strong>${all.filter(r=>Number(r.ticket_count)>1).length}</strong><span>Multiple active tickets</span></div><div class="hold-metric"><strong>${rows.length}</strong><span>Visible items</span></div>`;
+    const freshness=[access.inventory?`HQ Production inventory: ${dateTime(data.inventory_snapshot_at)||"Not available"}`:"Inventory figures restricted",access.sales?`Sales order feed: ${dateTime(data.sales_snapshot_at)||"Not available"}`:"Sales order figures restricted",access.priority?`Priority feed: ${dateTime(data.priority_snapshot_at)||"Not available"}`:"Priority figures restricted"];
+    $("hold-freshness").textContent=freshness.join(" · ");
+    $("hold-table-note").textContent="SO Qty = ordered quantity on retained open sales lines; priority SO is a separate overlapping feed and is not added to SO Qty. Priority transfer/sales quantities are unshipped quantities in the priority feed. — = unavailable or not permitted. Pending does not block the four known production job types.";
+    const orderCell=(qty,count,extra="")=>qty==null?"—":`<strong>${esc(quantityText(qty))}</strong><div class="muted hold-order-docs">${esc(quantityText(count))} order${Number(count)===1?"":"s"}${extra}</div>`;
+    $("on-hold-body").innerHTML=rows.length?rows.map(r=>{
+      const tickets=Array.isArray(r.ticket_rows)?r.ticket_rows:[];
+      const reasons=tickets.length?tickets.map(t=>`<div class="hold-reason"><button type="button" class="hold-ticket-link" data-hold-ticket="${esc(t.request_id)}">${esc(t.request_number)}</button> ${esc(t.description||"No reason supplied")}<div class="muted">Waiting on: ${esc(t.waiting_on_name||"None")} · ${esc(t.owner_name||"Unassigned")}</div></div>`).join(""):esc(r.fallback_reason||"Review source ticket.");
+      return `<tr><td class="hold-item"><strong>${esc(r.item_name)}</strong><div class="muted">${esc(r.internal_id||"")}${r.work_order_department?" · "+esc(r.work_order_department):""}</div>${r.is_active===false?'<span class="status-pill status-resolved">Inactive item</span>':""}</td>
+      <td>${holdPill(r.confirmed_hold?"CONFIRMED":"TENTATIVE",r.confirmed_hold)}${Number(r.tentative_count)>0&&r.confirmed_hold?'<div class="muted">Also tentative ticket</div>':""}</td>
+      ${productionHoldFields.map(([key])=>`<td>${flagBadge(r[key])}</td>`).join("")}
+      <td class="hold-num">${esc(quantityText(r.on_hand))}</td><td class="hold-num">${esc(quantityText(r.available))}</td>
+      <td class="hold-num">${orderCell(r.sales_order_qty,r.sales_order_count,Number(r.unknown_sales_status_lines)>0?" · "+esc(r.unknown_sales_status_lines)+" unverified status":"")}</td>
+      <td class="hold-num">${orderCell(r.priority_sales_qty,r.priority_sales_count)}</td><td class="hold-num">${orderCell(r.priority_transfer_qty,r.priority_transfer_count)}</td>
+      <td>${r.confirmed_at?esc(dateOnly(r.confirmed_at))+"<div class='muted'>"+esc(holdAge(r))+" days</div>":"—"}</td>
+      <td>${esc(r.waiting_on||"None")}</td><td class="hold-reasons">${reasons}</td></tr>`;
+    }).join(""):'<tr><td colspan="14" class="empty">No Items match these filters.</td></tr>';
+    $("on-hold-body").querySelectorAll("[data-hold-ticket]").forEach(b=>b.addEventListener("click",()=>openRequest(b.dataset.holdTicket)));
+  }
+  function exportHoldDashboard(){
+    if(!csv||!holdDashboardData)throw new Error("CSV export is unavailable.");
+    const rows=holdFilteredRows();
+    if(!rows.length)throw new Error("No Items match these filters.");
+    const headers=["Item","Internal ID","Confirmed Hold","Tentative Tickets","Aftermarket Hold","Build Line Hold","Priority Standard / NIB Hold","Solid Keys Hold","HQ Production On Hand","HQ Production Available","SO Open Line Ordered Qty","SO Orders","SO Unknown Status Lines","Priority SO Unshipped Qty","Priority SO Orders","Priority TO Unshipped Qty","Priority TO Orders","Hold Date","Days on Hold","Waiting On","Owner","Ticket IDs","Hold Reasons","Inventory Snapshot","Sales Snapshot","Priority Snapshot"];
+    const safeText=v=>typeof v==="string"&&/^\s*[=+\-@]/.test(v)?"'"+v:v;
+    const values=rows.map(r=>[r.item_name,r.internal_id,r.confirmed_hold?"Yes":"No",Number(r.tentative_count||0),...productionHoldFields.map(([k])=>flagLabel(r[k])),r.on_hand,r.available,r.sales_order_qty,r.sales_order_count,r.unknown_sales_status_lines,r.priority_sales_qty,r.priority_sales_count,r.priority_transfer_qty,r.priority_transfer_count,r.confirmed_at||"",holdAge(r),r.waiting_on,r.owners,(r.ticket_rows||[]).map(t=>t.request_number).join("; "),(r.ticket_rows||[]).map(t=>t.request_number+": "+t.description+" [Waiting on "+t.waiting_on_name+"]").join(" | ")||r.fallback_reason,holdDashboardData.inventory_snapshot_at,holdDashboardData.sales_snapshot_at,holdDashboardData.priority_snapshot_at].map(safeText));
+    csv.download("item-on-hold-dashboard.csv",headers,values);setMessage(`Exported ${rows.length} unique Items.`,"success");
+  }
+  function productionHoldToolbar(detail){
+    if(!detail.request.is_hold_category||detail.request.is_legacy_read_only||!detail.viewer.can_authorize_hold)return "";
+    return `<div class="hold-toolbar"><div><strong>Production Hold Flags</strong><div class="muted">Check item lines, choose one or more flags, then apply. On Hold authorizes that production restriction. Pending is not a stop; Resolved clears only this ticket's flag. Use Release Operational Hold to close the overall hold.</div></div><div class="toolbar">${productionHoldFields.map(([key,label])=>`<div class="field"><label>${esc(label)}</label><select id="bulk-${key}"><option value="">Keep Current</option><option value="PENDING">Pending</option><option value="ON_HOLD">On Hold</option><option value="RESOLVED">Resolved</option></select></div>`).join("")}<button id="apply-production-holds" class="primary" type="button">Apply Hold Flags</button></div></div>`;
+  }
+  async function applyProductionHolds(){
+    const requestId=activeRequestId,button=$("apply-production-holds");
+    const ids=[...$("drawer-content").querySelectorAll(".line-select:checked")].map(b=>b.value);
+    if(!ids.length){showError(new Error("Check at least one editable Item line."));return;}
+    const flags=Object.fromEntries(productionHoldFields.map(([key])=>[key,$("bulk-"+key)?.value]).filter(([,v])=>v));
+    if(!Object.keys(flags).length){showError(new Error("Choose at least one production hold flag."));return;}
+    if(!confirm("Apply these production hold statuses to "+ids.length+" selected Item line(s)? This may change which Work Order Job Types can be staged."))return;
+    const draft=$("comment-body")?.value||"",commentScope=$("comment-item")?.value||"";
+    button.disabled=true;button.textContent="Applying…";
+    try{
+      const detail=await rpc("update_item_change_production_holds",{p_session_token:sessionToken,p_request_id:requestId,p_request_item_ids:ids,p_flags:flags});
+      if(activeRequestId===requestId){
+        activeDetail=detail;renderRequestDrawer();
+        if($("comment-body"))$("comment-body").value=draft;
+        if($("comment-item"))$("comment-item").value=commentScope;
+        if(typeof renderPendingFiles==="function")renderPendingFiles();
+      }
+      await Promise.all([loadRequests(),loadNotifications()]);
+      setMessage("Production hold flags updated.","success");
+    }catch(e){showError(e);button.disabled=false;button.textContent="Apply Hold Flags";}
+  }
+
   $("login-form").addEventListener("submit", login);
   $("sign-out").addEventListener("click", signOut);
   $("new-request").addEventListener("click", openNewRequest);
@@ -884,6 +1009,11 @@
   $("drawer-overlay").addEventListener("click", closeDrawer);
   $("refresh-list").addEventListener("click", () => { pageOffset = 0; loadRequests(); });
   $("export-history").addEventListener("click", () => exportChangeRequestHistory().catch(showError));
+  $("export-holds").addEventListener("click",()=>{try{exportHoldDashboard();}catch(e){showError(e);}});
+  $("hold-refresh").addEventListener("click",()=>loadHoldDashboard().catch(showError));
+  for(const id of ["hold-search","hold-view-filter","hold-flag-filter","hold-flag-status","hold-waiting-filter","hold-order-filter","hold-sort"])$(id).addEventListener(id==="hold-search"?"input":"change",renderHoldDashboard);
+  window.addEventListener("hashchange",()=>{if(!bootstrap)return;syncItemChangeView();loadRequests().catch(showError);});
+
   $("filter-category").addEventListener("change", () => { pageOffset = 0; loadRequests(); });
   $("filter-owner").addEventListener("change", () => { activeOwnerMode = null; document.querySelectorAll(".quick-filter").forEach((b) => b.classList.remove("active")); activeStatus = "ACTIVE"; pageOffset = 0; loadRequests(); });
   $("filter-waiting").addEventListener("change", () => { pageOffset = 0; loadRequests(); });

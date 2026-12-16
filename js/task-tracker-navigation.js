@@ -70,7 +70,7 @@
       label: "Item Change Log",
       href: "item-changes.html",
       pages: ["item-changes.html"],
-      children: []
+      children: [["Change Request History","item-changes.html"],["On Hold Dashboard","item-changes.html#on-hold"]]
     },
     history: {
       label: "History",

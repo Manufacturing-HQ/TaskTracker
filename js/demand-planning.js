@@ -429,7 +429,9 @@
     const hold=$("modal-hold");
     if (s.is_on_hold) {
       hold.hidden=false;
-      hold.textContent="CONFIRMED ITEM HOLD — regular Work Order staging is blocked. Priority Standard and Aftermarket Work Orders may still be staged. "+(d.hold?.hold_reason||s.hold_reason||"");
+      const flags=d.production_holds;
+      const names=flags?Object.entries({"aftermarket_hold":"Aftermarket","build_line_hold":"Build Line","priority_standard_hold":"Priority Standard / NIB","solid_keys_hold":"Solid Keys"}).filter(([key])=>flags[key]==="ON_HOLD").map(([,label])=>label):[];
+      hold.textContent="CONFIRMED ITEM HOLD — "+(flags?(names.length?"Restricted: "+names.join(", ")+". ":"No listed production flag is currently On Hold. "):"Production flag data unavailable. Refresh before staging. ")+(d.hold?.hold_reason||s.hold_reason||"");
     } else hold.hidden=true;
 
     const metrics=[
@@ -549,39 +551,35 @@
     return stageRows.reduce((sum,r)=>sum+(Number(r.quantity)||0),0);
   }
 
-  function isHoldExemptJobType(value) {
-    return ["PRIORITY STANDARD","AFTERMARKET"].includes(String(value||"").trim().toUpperCase());
+  function holdJobKey(value){
+    const job=String(value||"").trim().toUpperCase().replace(/\s+/g," ");
+    if(job==="AFTERMARKET")return "aftermarket_hold";
+    if(["PRIORITY STANDARD","NIB","NEW IN BAG","NEW-IN-BAG","NIB/PRIORITY STANDARD","NIB / PRIORITY STANDARD"].includes(job))return "priority_standard_hold";
+    if(job==="SOLID KEYS")return "solid_keys_hold";
+    if(job==="BUILD LINE"||job.startsWith("BUILD LINE -"))return "build_line_hold";
+    return null;
+  }
+  function isBlockedByProductionHold(detail,value){
+    const s=detail?.summary||{},flags=detail?.production_holds;
+    if(!s.is_on_hold&&!flags?.confirmed_hold)return false;
+    const key=holdJobKey(value||s.work_order_department);
+    return !key||!flags||flags[key]==="ON_HOLD"||!["PENDING","RESOLVED"].includes(flags[key]);
   }
 
   function renderStageWarning() {
-    const s=currentDetail?.summary||{};
-    const total=stageTotal();
-    const warning=$("stage-warning");
-    const submit=$("stage-submit");
-    const allHoldExempt=stageRows.length>0 && stageRows.every((row)=>isHoldExemptJobType(row.work_order_job_type));
-    if (s.is_on_hold && !allHoldExempt) {
+    const s=currentDetail?.summary||{},flags=currentDetail?.production_holds;
+    const total=stageTotal(),warning=$("stage-warning"),submit=$("stage-submit");
+    const blocked=stageRows.filter(row=>isBlockedByProductionHold(currentDetail,row.work_order_job_type));
+    if(blocked.length){
       warning.hidden=false;
-      warning.textContent="This Item is on a confirmed hold. Only Work Orders with Job Type = Priority Standard or Aftermarket may bypass the hold.";
-      submit.disabled=true;
-      return;
+      warning.textContent="Production hold blocks "+[...new Set(blocked.map(r=>r.work_order_job_type||s.work_order_department||"Unknown Job Type"))].join(", ")+". Review the Item Hold flags before staging.";
+      submit.disabled=true;return;
     }
-
-    submit.disabled=!stageRows.length || total<=0;
-
-    const overMax=s.max_build_quantity!==null && s.max_build_quantity!==undefined && total>Number(s.max_build_quantity);
-    if (s.is_on_hold && allHoldExempt && overMax) {
-      warning.hidden=false;
-      warning.textContent="Hold bypass active: all rows are Priority Standard or Aftermarket. These rows also total "+num(total,2)+" units, above the current Max Build of "+num(s.max_build_quantity,2)+". You can still proceed after confirmation.";
-    } else if (s.is_on_hold && allHoldExempt) {
-      warning.hidden=false;
-      warning.textContent="Hold bypass active: all staged rows are Priority Standard or Aftermarket, so this confirmed Item Hold does not block staging.";
-    } else if (overMax) {
-      warning.hidden=false;
-      warning.textContent="Warning: these rows total "+num(total,2)+" units, which is above the current Max Build of "+num(s.max_build_quantity,2)+". You can still proceed after confirmation.";
-    } else {
-      warning.hidden=true;
-      warning.textContent="";
-    }
+    submit.disabled=!stageRows.length||total<=0;
+    const overMax=s.max_build_quantity!==null&&s.max_build_quantity!==undefined&&total>Number(s.max_build_quantity);
+    const bypass=(s.is_on_hold||flags?.confirmed_hold)&&stageRows.length>0;
+    warning.hidden=!bypass&&!overMax;
+    warning.textContent=(bypass?"Selected Job Types have no active production hold flags. ":"")+(overMax?"Warning: these rows total "+num(total,2)+" units, above Max Build of "+num(s.max_build_quantity,2)+". Confirmation required.":"");
   }
 
   function renderStageGrid() {
