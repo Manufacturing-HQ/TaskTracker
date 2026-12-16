@@ -888,7 +888,7 @@
     const holds=isHoldView();
     $("history-panel").hidden=holds;$("on-hold-panel").hidden=!holds;
     $("page-title").textContent=holds?"On Hold Dashboard":"Change Request History";
-    $("page-subtitle").textContent=holds?"Unique items, active production restrictions, associated tickets, and order exposure.":"One visible record of item changes, decisions, ownership, and production holds.";
+    $("page-subtitle").textContent=holds?"SKU groups, individual production holds, associated tickets, and order exposure.":"One visible record of item changes, decisions, ownership, and production holds.";
     $("export-history").hidden=holds;$("export-holds").hidden=!holds;
     $("show-holds").classList.toggle("active",holds);$("show-history").classList.toggle("active",!holds);
   }
@@ -920,7 +920,7 @@
       if(wait && !(r.ticket_rows||[]).some(t=>t.waiting_on_code===wait))return false;
       if(orders==="WITH_ORDERS"&&![r.sales_order_qty,r.priority_sales_qty,r.priority_transfer_qty].some(n=>Number(n)>0))return false;
       if(orders==="NO_AVAILABLE" && (r.available===null||r.available===undefined||Number(r.available)>0))return false;
-      if(search && ![r.item_name,r.internal_id,r.hold_reasons,r.fallback_reason,r.waiting_on,r.owners,...(r.ticket_rows||[]).map(t=>t.request_number)].some(v=>String(v||"").toLowerCase().includes(search)))return false;
+      if(search && ![r.item_name,r.sku_group,skuGroupName(skuGroupKey(r)),r.internal_id,r.hold_reasons,r.fallback_reason,r.waiting_on,r.owners,...(r.ticket_rows||[]).map(t=>t.request_number)].some(v=>String(v||"").toLowerCase().includes(search)))return false;
       return true;
     });
     const sort=$("hold-sort").value;
@@ -935,21 +935,97 @@
     });
     return result;
   }
+  const skuGroupKey=r=>String(r.sku_group??"").trim();
+  const skuGroupName=key=>key||"Ungrouped";
+  let holdLayout="GROUPS";
+  const expandedHoldGroups=new Set();
+  function holdGroupTotal(rows,key){
+    const known=rows.filter(r=>r[key]!==null&&r[key]!==undefined&&r[key]!==""&&Number.isFinite(Number(r[key])));
+    return {value:known.length?known.reduce((sum,r)=>sum+Number(r[key]),0):null,known:known.length,total:rows.length};
+  }
+  function groupedHoldRows(rows){
+    const map=new Map();
+    for(const row of rows){
+      const key=skuGroupKey(row);
+      if(!map.has(key))map.set(key,{key,name:skuGroupName(key),rows:[]});
+      map.get(key).rows.push(row);
+    }
+    const groups=[...map.values()].map(g=>{
+      const dated=g.rows.filter(r=>r.confirmed_at&&Number.isFinite(new Date(r.confirmed_at).getTime())).sort((a,b)=>new Date(a.confirmed_at)-new Date(b.confirmed_at));
+      return {...g,confirmed_at:dated[0]?.confirmed_at||null,
+        ...Object.fromEntries(["on_hand","available","sales_order_qty","priority_sales_qty","priority_transfer_qty"].map(k=>[k,holdGroupTotal(g.rows,k)]))};
+    });
+    const sort=$("hold-sort").value;
+    const cmp=(a,b,asc=false)=>a==null&&b==null?0:a==null?1:b==null?-1:a===b?0:(a<b?(asc?-1:1):(asc?1:-1));
+    groups.sort((a,b)=>{
+      let d=0;
+      if(sort==="SALES")d=cmp(a.sales_order_qty.value,b.sales_order_qty.value);
+      if(sort==="TRANSFER")d=cmp(a.priority_transfer_qty.value,b.priority_transfer_qty.value);
+      if(sort==="STOCK")d=cmp(a.available.value,b.available.value,true);
+      if(sort==="AGE")d=cmp(holdAge(a),holdAge(b));
+      return d||a.name.localeCompare(b.name,undefined,{numeric:true});
+    });
+    return groups;
+  }
+  function groupFlagCell(rows,key){
+    return '<div class="hold-group-flag-stack">'+["ON_HOLD","PENDING","RESOLVED"].map(status=>{
+      const count=rows.filter(r=>r[key]===status).length;
+      return count?'<span class="production-flag flag-'+status+'">'+count+' '+flagLabel(status)+'</span>':"";
+    }).join("")+'</div>';
+  }
+  function groupQuantityCell(total){
+    if(total.value===null)return "—";
+    return '<strong>'+esc(quantityText(total.value))+'</strong>'+(total.known<total.total?'<div class="hold-group-qty-note">'+total.known+'/'+total.total+' reported</div>':"");
+  }
+  function renderHoldGroup(g){
+    const rows=g.rows,open=expandedHoldGroups.has(g.key),confirmed=rows.filter(r=>r.confirmed_hold).length,tentative=rows.length-confirmed;
+    const tickets=new Map(),reasons=new Set(),waiting=new Set();
+    for(const r of rows){
+      for(const t of r.ticket_rows||[]){
+        if(t.request_id)tickets.set(t.request_id,t);
+        if(t.description)reasons.add(t.description.trim());
+        if(t.waiting_on_name&&t.waiting_on_name!=="None")waiting.add(t.waiting_on_name);
+      }
+      if(!(r.ticket_rows||[]).length&&r.fallback_reason)reasons.add(r.fallback_reason);
+    }
+    const waits=[...waiting].sort(),reasonList=[...reasons].filter(Boolean);
+    const waitSummary=waits.slice(0,2).join(", ")+(waits.length>2?" +"+(waits.length-2)+" more":"");
+    return `<tr class="hold-group-row"><td class="hold-item"><button type="button" class="hold-group-toggle" data-hold-group="${esc(g.key)}" aria-expanded="${open}"><span class="hold-group-chevron" aria-hidden="true">${open?"−":"+"}</span><span class="hold-group-name">${esc(g.name)}</span></button><div class="hold-group-count">${rows.length} SKU${rows.length===1?"":"s"}</div></td>
+      <td><div class="hold-group-meta">${confirmed?'<span class="hold-pill hold-confirmed">'+confirmed+' confirmed</span>':""}${tentative?'<span class="hold-pill hold-tentative">'+tentative+' tentative</span>':""}</div></td>
+      ${productionHoldFields.map(([key])=>'<td>'+groupFlagCell(rows,key)+'</td>').join("")}
+      ${["on_hand","available","sales_order_qty","priority_sales_qty","priority_transfer_qty"].map(key=>'<td class="hold-num">'+groupQuantityCell(g[key])+'</td>').join("")}
+      <td>${g.confirmed_at?'<strong>'+esc(dateOnly(g.confirmed_at))+'</strong><div class="hold-group-note">'+esc(holdAge(g))+' days (oldest)</div>':"—"}</td>
+      <td><div class="hold-group-note" title="${esc(waits.join(", "))}">${esc(waitSummary||"None")}</div></td>
+      <td class="hold-reasons"><strong>${tickets.size} active ticket${tickets.size===1?"":"s"}</strong>${reasonList.length>1?'<div class="hold-group-note">'+reasonList.length+' distinct reasons</div>':""}${reasonList.length?'<div class="hold-group-example" title="'+esc(reasonList[0])+'">'+esc(reasonList[0])+'</div>':""}</td></tr>`;
+  }
+  function setHoldLayout(layout){
+    holdLayout=layout;renderHoldDashboard();
+  }
+  function setAllHoldGroups(open){
+    if(open)groupedHoldRows(holdFilteredRows()).forEach(g=>expandedHoldGroups.add(g.key));
+    else expandedHoldGroups.clear();
+    renderHoldDashboard();
+  }
   function renderHoldDashboard(){
     const data=holdDashboardData;
     $("hold-flag-status").disabled=!$("hold-flag-filter").value;
     if(!data)return;
-    const access=data.access||{},all=data.rows||[],rows=holdFilteredRows();
+    const access=data.access||{},all=data.rows||[],rows=holdFilteredRows(),groups=groupedHoldRows(rows),grouped=holdLayout==="GROUPS";
+    for(const [id,active] of [["hold-layout-groups",grouped],["hold-layout-items",!grouped]]){const b=$(id);b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active));}
+    $("hold-group-controls").hidden=!grouped;
+    $("hold-group-column").textContent=grouped?"SKU Group / Item":"Item / SKU Group";
+    $("hold-expand-all").disabled=!groups.length||groups.every(g=>expandedHoldGroups.has(g.key));
+    $("hold-collapse-all").disabled=!groups.some(g=>expandedHoldGroups.has(g.key));
     const confirmed=all.filter(r=>r.confirmed_hold).length,tentativeOnly=all.filter(r=>!r.confirmed_hold&&Number(r.tentative_count)>0).length,withOrders=all.filter(r=>[r.sales_order_qty,r.priority_sales_qty,r.priority_transfer_qty].some(n=>Number(n)>0)).length;
-    $("hold-summary").innerHTML=`<div class="hold-metric"><strong>${confirmed}</strong><span>Confirmed items</span></div><div class="hold-metric"><strong>${tentativeOnly}</strong><span>Tentative only</span></div><div class="hold-metric"><strong>${access.sales||access.priority?withOrders:"—"}</strong><span>With order exposure</span></div><div class="hold-metric"><strong>${all.filter(r=>Number(r.ticket_count)>1).length}</strong><span>Multiple active tickets</span></div><div class="hold-metric"><strong>${rows.length}</strong><span>Visible items</span></div>`;
+    $("hold-summary").innerHTML=`<div class="hold-metric"><strong>${confirmed}</strong><span>Confirmed items</span></div><div class="hold-metric"><strong>${tentativeOnly}</strong><span>Tentative only</span></div><div class="hold-metric"><strong>${access.sales||access.priority?withOrders:"—"}</strong><span>With order exposure</span></div><div class="hold-metric"><strong>${all.filter(r=>Number(r.ticket_count)>1).length}</strong><span>Multiple active tickets</span></div><div class="hold-metric"><strong>${rows.length}</strong><span>Visible SKUs</span></div><div class="hold-metric"><strong>${groups.length}</strong><span>Visible SKU groups</span></div>`;
     const freshness=[access.inventory?`HQ Production inventory: ${dateTime(data.inventory_snapshot_at)||"Not available"}`:"Inventory figures restricted",access.sales?`Sales order feed: ${dateTime(data.sales_snapshot_at)||"Not available"}`:"Sales order figures restricted",access.priority?`Priority feed: ${dateTime(data.priority_snapshot_at)||"Not available"}`:"Priority figures restricted"];
     $("hold-freshness").textContent=freshness.join(" · ");
-    $("hold-table-note").textContent="SO Qty = ordered quantity on retained open sales lines; priority SO is a separate overlapping feed and is not added to SO Qty. Priority transfer/sales quantities are unshipped quantities in the priority feed. — = unavailable or not permitted. Pending does not block the four known production job types.";
+    $("hold-table-note").textContent="SO Qty = ordered quantity on retained open sales lines; priority SO is a separate overlapping feed and is not added to SO Qty. Priority transfer/sales quantities are unshipped quantities in the priority feed. — = unavailable or not permitted. Pending does not block the four known production job types. "+(grouped?"Group totals and flag counts include matching held SKUs only; partial totals show how many SKUs reported a figure. Sales and transfer quantities are summed, not order counts.":"");
     const orderCell=(qty,count,extra="")=>qty==null?"—":`<strong>${esc(quantityText(qty))}</strong><div class="muted hold-order-docs">${esc(quantityText(count))} order${Number(count)===1?"":"s"}${extra}</div>`;
-    $("on-hold-body").innerHTML=rows.length?rows.map(r=>{
+    const renderItem=(r,child=false)=>{
       const tickets=Array.isArray(r.ticket_rows)?r.ticket_rows:[];
       const reasons=tickets.length?tickets.map(t=>`<div class="hold-reason"><button type="button" class="hold-ticket-link" data-hold-ticket="${esc(t.request_id)}">${esc(t.request_number)}</button> ${esc(t.description||"No reason supplied")}<div class="muted">Waiting on: ${esc(t.waiting_on_name||"None")} · ${esc(t.owner_name||"Unassigned")}</div></div>`).join(""):esc(r.fallback_reason||"Review source ticket.");
-      return `<tr><td class="hold-item"><strong>${esc(r.item_name)}</strong><div class="muted">${esc(r.internal_id||"")}${r.work_order_department?" · "+esc(r.work_order_department):""}</div>${r.is_active===false?'<span class="status-pill status-resolved">Inactive item</span>':""}</td>
+      return `<tr class="${child?"hold-child-row":"hold-flat-row"}"><td class="hold-item"><strong>${esc(r.item_name)}</strong>${!child?'<div class="muted">'+esc(skuGroupName(skuGroupKey(r)))+'</div>':""}<div class="muted">${esc(r.internal_id||"")}${r.work_order_department?" · "+esc(r.work_order_department):""}</div>${r.is_active===false?'<span class="status-pill status-resolved">Inactive item</span>':""}</td>
       <td>${holdPill(r.confirmed_hold?"CONFIRMED":"TENTATIVE",r.confirmed_hold)}${Number(r.tentative_count)>0&&r.confirmed_hold?'<div class="muted">Also tentative ticket</div>':""}</td>
       ${productionHoldFields.map(([key])=>`<td>${flagBadge(r[key])}</td>`).join("")}
       <td class="hold-num">${esc(quantityText(r.on_hand))}</td><td class="hold-num">${esc(quantityText(r.available))}</td>
@@ -957,16 +1033,27 @@
       <td class="hold-num">${orderCell(r.priority_sales_qty,r.priority_sales_count)}</td><td class="hold-num">${orderCell(r.priority_transfer_qty,r.priority_transfer_count)}</td>
       <td>${r.confirmed_at?esc(dateOnly(r.confirmed_at))+"<div class='muted'>"+esc(holdAge(r))+" days</div>":"—"}</td>
       <td>${esc(r.waiting_on||"None")}</td><td class="hold-reasons">${reasons}</td></tr>`;
-    }).join(""):'<tr><td colspan="14" class="empty">No Items match these filters.</td></tr>';
+    };
+    const body=$("on-hold-body");
+    body.innerHTML=rows.length?(grouped?groups.map(g=>renderHoldGroup(g)+(expandedHoldGroups.has(g.key)?g.rows.map(r=>renderItem(r,true)).join(""):"")).join(""):rows.map(r=>renderItem(r)).join("")):'<tr><td colspan="14" class="empty">No Items match these filters.</td></tr>';
+    body.querySelectorAll("[data-hold-group]").forEach(b=>b.addEventListener("click",()=>{
+      const key=b.dataset.holdGroup;
+      if(expandedHoldGroups.has(key))expandedHoldGroups.delete(key);else expandedHoldGroups.add(key);
+      const wrap=body.closest(".hold-table"),scrollTop=wrap?.scrollTop,scrollLeft=wrap?.scrollLeft;
+      renderHoldDashboard();
+      const next=[...body.querySelectorAll("[data-hold-group]")].find(el=>el.dataset.holdGroup===key);
+      next?.focus({preventScroll:true});
+      if(wrap){wrap.scrollTop=scrollTop;wrap.scrollLeft=scrollLeft;}
+    }));
     $("on-hold-body").querySelectorAll("[data-hold-ticket]").forEach(b=>b.addEventListener("click",()=>openRequest(b.dataset.holdTicket)));
   }
   function exportHoldDashboard(){
     if(!csv||!holdDashboardData)throw new Error("CSV export is unavailable.");
     const rows=holdFilteredRows();
     if(!rows.length)throw new Error("No Items match these filters.");
-    const headers=["Item","Internal ID","Confirmed Hold","Tentative Tickets","Aftermarket Hold","Build Line Hold","Priority Standard / NIB Hold","Solid Keys Hold","HQ Production On Hand","HQ Production Available","SO Open Line Ordered Qty","SO Orders","SO Unknown Status Lines","Priority SO Unshipped Qty","Priority SO Orders","Priority TO Unshipped Qty","Priority TO Orders","Hold Date","Days on Hold","Waiting On","Owner","Ticket IDs","Hold Reasons","Inventory Snapshot","Sales Snapshot","Priority Snapshot"];
+    const headers=["Item","SKU Group","Internal ID","Confirmed Hold","Tentative Tickets","Aftermarket Hold","Build Line Hold","Priority Standard / NIB Hold","Solid Keys Hold","HQ Production On Hand","HQ Production Available","SO Open Line Ordered Qty","SO Orders","SO Unknown Status Lines","Priority SO Unshipped Qty","Priority SO Orders","Priority TO Unshipped Qty","Priority TO Orders","Hold Date","Days on Hold","Waiting On","Owner","Ticket IDs","Hold Reasons","Inventory Snapshot","Sales Snapshot","Priority Snapshot"];
     const safeText=v=>typeof v==="string"&&/^\s*[=+\-@]/.test(v)?"'"+v:v;
-    const values=rows.map(r=>[r.item_name,r.internal_id,r.confirmed_hold?"Yes":"No",Number(r.tentative_count||0),...productionHoldFields.map(([k])=>flagLabel(r[k])),r.on_hand,r.available,r.sales_order_qty,r.sales_order_count,r.unknown_sales_status_lines,r.priority_sales_qty,r.priority_sales_count,r.priority_transfer_qty,r.priority_transfer_count,r.confirmed_at||"",holdAge(r),r.waiting_on,r.owners,(r.ticket_rows||[]).map(t=>t.request_number).join("; "),(r.ticket_rows||[]).map(t=>t.request_number+": "+t.description+" [Waiting on "+t.waiting_on_name+"]").join(" | ")||r.fallback_reason,holdDashboardData.inventory_snapshot_at,holdDashboardData.sales_snapshot_at,holdDashboardData.priority_snapshot_at].map(safeText));
+    const values=rows.map(r=>[r.item_name,r.sku_group,r.internal_id,r.confirmed_hold?"Yes":"No",Number(r.tentative_count||0),...productionHoldFields.map(([k])=>flagLabel(r[k])),r.on_hand,r.available,r.sales_order_qty,r.sales_order_count,r.unknown_sales_status_lines,r.priority_sales_qty,r.priority_sales_count,r.priority_transfer_qty,r.priority_transfer_count,r.confirmed_at||"",holdAge(r),r.waiting_on,r.owners,(r.ticket_rows||[]).map(t=>t.request_number).join("; "),(r.ticket_rows||[]).map(t=>t.request_number+": "+t.description+" [Waiting on "+t.waiting_on_name+"]").join(" | ")||r.fallback_reason,holdDashboardData.inventory_snapshot_at,holdDashboardData.sales_snapshot_at,holdDashboardData.priority_snapshot_at].map(safeText));
     csv.download("item-on-hold-dashboard.csv",headers,values);setMessage(`Exported ${rows.length} unique Items.`,"success");
   }
   function productionHoldToolbar(detail){
@@ -1010,6 +1097,10 @@
   $("refresh-list").addEventListener("click", () => { pageOffset = 0; loadRequests(); });
   $("export-history").addEventListener("click", () => exportChangeRequestHistory().catch(showError));
   $("export-holds").addEventListener("click",()=>{try{exportHoldDashboard();}catch(e){showError(e);}});
+  $("hold-layout-groups").addEventListener("click",()=>setHoldLayout("GROUPS"));
+  $("hold-layout-items").addEventListener("click",()=>setHoldLayout("ITEMS"));
+  $("hold-expand-all").addEventListener("click",()=>setAllHoldGroups(true));
+  $("hold-collapse-all").addEventListener("click",()=>setAllHoldGroups(false));
   $("hold-refresh").addEventListener("click",()=>loadHoldDashboard().catch(showError));
   for(const id of ["hold-search","hold-view-filter","hold-flag-filter","hold-flag-status","hold-waiting-filter","hold-order-filter","hold-sort"])$(id).addEventListener(id==="hold-search"?"input":"change",renderHoldDashboard);
   window.addEventListener("hashchange",()=>{if(!bootstrap)return;syncItemChangeView();loadRequests().catch(showError);});
