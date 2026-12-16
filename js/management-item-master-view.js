@@ -299,6 +299,8 @@
     return data;
   }
 
+  const coverage = window.TaskTrackerBomCoverage?.create({rpc, token});
+
   function parseCsv(text) {
     const rows=[];
     let row=[],cell="",quoted=false;
@@ -752,6 +754,8 @@
     const importer=document.getElementById("ops-bom-import");
     if(browser)browser.hidden=true;
     if(importer)importer.hidden=true;
+    const coveragePanel=document.getElementById("ops-bom-coverage");
+    if(coveragePanel)coveragePanel.hidden=true;
   }
 
   function showBomTab(name) {
@@ -762,6 +766,10 @@
       const browser=document.getElementById("ops-boms");
       if(browser)browser.hidden=false;
       loadBoms();
+    }else if(name==="bom-coverage"){
+      const panel=document.getElementById("ops-bom-coverage");
+      if(panel)panel.hidden=false;
+      coverage?.load();
     }else if(name==="bom-import"){
       const importer=document.getElementById("ops-bom-import");
       if(importer)importer.hidden=false;
@@ -805,6 +813,7 @@
 
     const freshTabs=document.querySelector("#ops-master .ops-tabs");
     const bomTab=ensureSingleTab(freshTabs,"boms","BOM",'[data-ops-tab="items"]');
+    if(coverage)ensureSingleTab(freshTabs,"bom-coverage","BOM Coverage",'[data-ops-tab="boms"]');
     const importTab=ensureSingleTab(freshTabs,"bom-import","BOM Import",'[data-ops-tab="import"]');
 
     let browser=removeDuplicateSections("ops-boms");
@@ -815,10 +824,22 @@
       browser.innerHTML=`
         <div class="ops-note">Current Bill of Materials records. Expand Components to review each BOM. ${canEdit?"Use Edit BOM to add or remove component lines and change quantities. Changes are saved together and audited.":""}</div>
         <div id="bom-browser-note" class="ops-note" style="display:none"></div>
-        <div class="ops-toolbar"><input id="bom-browser-search" class="grow" placeholder="Search Bill Name, Internal ID, Revision, Parent Item, or Component"><button id="bom-browser-refresh" class="ghost" type="button">Refresh</button></div>
+        <div class="ops-toolbar"><input id="bom-browser-search" class="grow" placeholder="Search Bill Name, Internal ID, Revision, Parent Item, or Component"><button id="bom-browser-refresh" class="ghost" type="button">Refresh</button>${coverage?'<button id="bom-export-filtered" class="ghost" type="button">Export Filtered BOMs</button><button id="bom-export-all" class="primary" type="button">Export All BOMs</button>':""}</div>
+        <div id="bom-export-message" class="msg" role="status" hidden></div>
         <div id="bom-browser-table" class="ops-table-wrap"></div>`;
       const itemsSection=document.getElementById("ops-items");
       if(itemsSection)itemsSection.insertAdjacentElement("afterend",browser);else master.appendChild(browser);
+    }
+
+    if(coverage){
+      let panel=removeDuplicateSections("ops-bom-coverage");
+      if(!panel){
+        panel=document.createElement("section");
+        panel.id="ops-bom-coverage";
+        panel.hidden=true;
+        browser.insertAdjacentElement("afterend",panel);
+      }
+      coverage.install(panel);
     }
 
     let importer=removeDuplicateSections("ops-bom-import");
@@ -843,7 +864,7 @@
         const button=event.target.closest(".ops-tab");
         if(!button)return;
         const name=button.dataset.opsTab;
-        if(name==="boms" || name==="bom-import")showBomTab(name);
+        if(name==="boms" || name==="bom-import" || name==="bom-coverage")showBomTab(name);
         else hideBomSections();
       });
     }
@@ -858,6 +879,10 @@
     }
     const refresh=document.getElementById("bom-browser-refresh");
     if(refresh && !refresh.dataset.bound){refresh.dataset.bound="1";refresh.addEventListener("click",loadBoms);}
+    const allExport=document.getElementById("bom-export-all");
+    if(allExport && !allExport.dataset.bound){allExport.dataset.bound="1";allExport.addEventListener("click",()=>coverage.exportBoms(false));}
+    const filteredExport=document.getElementById("bom-export-filtered");
+    if(filteredExport && !filteredExport.dataset.bound){filteredExport.dataset.bound="1";filteredExport.addEventListener("click",()=>coverage.exportBoms(true));}
     const file=document.getElementById("bom-import-file");
     if(file && !file.dataset.bound){file.dataset.bound="1";file.addEventListener("change",handleFileChange);}
     const previewBtn=document.getElementById("bom-import-preview-btn");
