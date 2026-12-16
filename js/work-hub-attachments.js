@@ -17,8 +17,6 @@
   const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
 
   let activeProjectId = null;
-  let posting = false;
-  window.WorkHubAttachments={isPosting:()=>posting,canSwitch:id=>!activeProjectId||id===activeProjectId||!pendingFiles.length||confirm("Discard attachments that have not been posted to the current project?")};
   let pendingFiles = [];
   let peopleCache = null;
   let enhancementScheduled = false;
@@ -467,16 +465,16 @@
   }
 
   function refreshActiveProjectDrawer() {
-    if(!activeProjectId)return;
-    window.dispatchEvent(new CustomEvent("workhub:refresh-project",{detail:{projectId:activeProjectId}}));
+    if (!activeProjectId) return;
+    const card = Array.from(document.querySelectorAll(".project-card[data-id]")).find((el) => el.dataset.id === activeProjectId);
+    if (!card) return;
+    card.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   }
 
   async function postWithAttachments(button) {
-    if(posting)return;
     const sessionToken = token();
     const textarea = document.getElementById("project-comment");
-    const projectId=document.getElementById("drawer-content")?.dataset.projectId;
-    if (!sessionToken || !activeProjectId || projectId!==activeProjectId || !textarea) {
+    if (!sessionToken || !activeProjectId || !textarea) {
       setMessage("Open the project again before posting this attachment.", "error");
       return;
     }
@@ -487,13 +485,12 @@
     const body = typedPlain ? typedBody : (filesToUpload.length === 1 ? `Attached ${filesToUpload[0].name}.` : `Attached ${filesToUpload.length} files.`);
     const originalLabel = button.textContent;
     button.disabled = true;
-    posting=true;
     button.textContent = "Posting...";
 
     try {
       const result = await rpc("add_work_hub_project_update", {
         p_session_token: sessionToken,
-        p_project_id: projectId,
+        p_project_id: activeProjectId,
         p_project_task_id: null,
         p_body: body,
         p_mention_employee_ids: await detectedMentionIds(body)
@@ -515,7 +512,6 @@
       clearPendingFiles();
       document.getElementById("mention-menu")?.setAttribute("hidden", "");
       await refreshNotificationBadge();
-      posting=false;
       refreshActiveProjectDrawer();
 
       if (failed.length) {
@@ -528,7 +524,6 @@
     } finally {
       button.disabled = false;
       button.textContent = originalLabel;
-      posting=false;
     }
   }
 
@@ -581,9 +576,21 @@
   }
 
   document.addEventListener("click", (event) => {
-    if (event.target.closest?.("#close-drawer,#drawer-overlay") && posting) {
-      event.preventDefault();event.stopImmediatePropagation();setMessage("Wait for the attachment upload to finish.","error");return;
+    const projectCard = event.target.closest?.(".project-card[data-id]");
+    if (projectCard && !event.target.closest?.("button,a")) {
+      if (activeProjectId !== projectCard.dataset.id) {
+        clearPendingFiles();
+        clearInlinePreviewCache();
+      }
+      activeProjectId = projectCard.dataset.id;
     }
+
+    if (event.target.closest?.("#close-drawer,#drawer-overlay")) {
+      clearPendingFiles();
+      clearInlinePreviewCache();
+      activeProjectId = null;
+    }
+
     const postButton = event.target.closest?.("#post-project-comment");
     if (!postButton || !pendingFiles.length) return;
     event.preventDefault();
@@ -591,12 +598,6 @@
     postWithAttachments(postButton);
   }, true);
 
-  window.addEventListener("workhub:project-rendered",event=>{
-    const projectId=event.detail?.projectId;
-    if(!projectId)return;
-    if(activeProjectId!==projectId){clearPendingFiles();clearInlinePreviewCache();activeProjectId=projectId;}
-    scheduleEnhancement();
-  });
   window.addEventListener("beforeunload", clearInlinePreviewCache);
 
   const observer = new MutationObserver(scheduleEnhancement);

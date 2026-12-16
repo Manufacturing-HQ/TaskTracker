@@ -14,7 +14,7 @@
   const sessionKey = config.sessionStorageKey;
   let sessionToken = sessionStorage.getItem(sessionKey);
   let bootstrap = null;
-  let currentView = "mywork";
+  let currentView = "routines";
   let routineMode = "DAILY";
   let routineTasks = [];
   let quickTasks = [];
@@ -190,8 +190,6 @@
   }
 
   async function signOut() {
-    centerRequest++;centerRows=[];centerNotes=[];drawerDrafts.clear();
-    $("center-list").innerHTML="";$("center-notes-list").innerHTML="";
     const token = sessionToken;
     sessionStorage.removeItem(sessionKey);
     sessionToken = null;
@@ -285,7 +283,7 @@
 
   function viewFromHash() {
     const hash = String(window.location.hash || "").replace(/^#/, "").toLowerCase();
-    return ["mywork", "routines", "projects", "queue"].includes(hash) ? hash : "mywork";
+    return ["routines", "projects", "queue"].includes(hash) ? hash : "routines";
   }
 
   async function enterApp() {
@@ -294,7 +292,6 @@
     $("side-name").textContent = bootstrap.viewer.employee_name || "";
     $("side-meta").textContent = [bootstrap.viewer.role, bootstrap.viewer.department].filter(Boolean).join(" · ");
     hydratePeopleControls();
-    setupCommandCenter();
     try {
       $("projects-layout").classList.toggle("quick-collapsed",localStorage.getItem(quickRailStorageKey())==="1");
     } catch {}
@@ -307,7 +304,7 @@
       switchView("projects", false);
       await Promise.all([loadQuickTasks(), loadProjects()]);
       try {
-        await openProjectDrawer(linkedProjectId,new URLSearchParams(window.location.search).get("task_id"));
+        await openProjectDrawer(linkedProjectId);
       } catch (error) {
         showError(error);
       }
@@ -318,17 +315,16 @@
   }
 
   function switchView(view, updateHash = true) {
-    if (!["mywork", "routines", "projects", "queue"].includes(view)) view = "mywork";
+    if (!["routines", "projects", "queue"].includes(view)) view = "routines";
     currentView = view;
     document.querySelectorAll("button[data-view]").forEach((button) => {
       button.classList.toggle("active", button.dataset.view === view);
     });
-    ["mywork", "routines", "projects", "queue"].forEach((name) => {
+    ["routines", "projects", "queue"].forEach((name) => {
       $("view-" + name).hidden = name !== view;
     });
 
     const labels = {
-      mywork: ["My Work", "Tasks, follow-ups, priorities, and personal notes."],
       routines: ["Daily & Weekly", "Recurring operational responsibilities."],
       projects: ["Projects", "Projects, conversation, project tasks, and quick reminders."],
       queue: ["Task Queue", "Your existing Supervisor Operations queue, organized inside Project Dashboard."]
@@ -337,40 +333,52 @@
     $("page-subtitle").textContent = labels[view][1];
     setMessage("");
 
-    if (updateHash && (window.location.hash !== `#${view}`||window.location.search)) {
-      const params=new URLSearchParams(window.location.search);params.delete("project_id");params.delete("task_id");
-      history.replaceState(null, "", `${window.location.pathname}${params.size?"?"+params.toString():""}#${view}`);
+    if (updateHash && window.location.hash !== `#${view}`) {
+      history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${view}`);
     }
 
-    if (view === "mywork") loadCommandCenter().catch(showError);
     if (view === "routines") loadRoutines().catch(showError);
     if (view === "projects") {
       Promise.all([loadQuickTasks(), loadProjects()]).catch(showError);
-
+      markViewNotificationsRead("projects").catch(showError);
     }
     if (view === "queue") {
       loadQueue().catch(showError);
-
+      markViewNotificationsRead("queue").catch(showError);
     }
+  }
+
+  async function markViewNotificationsRead(view) {
+    if (!sessionToken || !["projects","queue"].includes(view)) return;
+    const data = await rpc("get_my_notifications", {
+      p_session_token: sessionToken,
+      p_unread_only: true,
+      p_limit: 100
+    });
+    const rows = Array.isArray(data?.notifications) ? data.notifications : [];
+    const matches = rows.filter((n) => {
+      const type = String(n.record_type || "").toUpperCase();
+      if (view === "queue") return type === "SUPERVISOR_TASK";
+      return ["PROJECT","PROJECT_TASK","QUICK_TASK"].includes(type);
+    });
+    if (!matches.length) return;
+    await Promise.all(matches.map((n) => rpc("mark_notification_read", {
+      p_session_token: sessionToken,
+      p_notification_id: n.notification_id,
+      p_mark_all: false
+    })));
+    window.dispatchEvent(new CustomEvent("tasktracker:notifications-changed"));
+    await loadNotifications();
   }
 
   async function navigateNotification(notification) {
     const type = notification.record_type || "";
-    if(type==="QUICK_TASK"){
-      $("center-scope").value="MY";$("center-person").value=bootstrap.viewer.employee_id;$("center-bucket").value="ACTIVE";$("center-source").value="";$("center-search").value="";
-      switchView("mywork");await loadCommandCenter();
-      const row=centerRows.find(r=>r.source==="QUICK"&&r.id===notification.record_id);
-      if(!row)throw new Error("The quick task is no longer available.");
-      if(row.status==="COMPLETE"){$("center-bucket").value="COMPLETED";renderCommandCenter();}
-      focusRecord("data-center-id",row.id);return;
-    }
     let view = "projects";
     if (type === "ROUTINE") view = "routines";
     else if (type === "QUICK_TASK" || type === "PROJECT" || type === "PROJECT_TASK") view = "projects";
-    else if (type==="SUPERVISOR_TASK"||notification.link_path?.includes("#queue")) view = "queue";
+    else if (notification.link_path?.includes("#queue")) view = "queue";
 
     switchView(view);
-    if(view==="queue"){ $("queue-completed").checked=true;await loadQueue();if(!focusRecord("data-queue-id",notification.record_id))throw new Error("This queue task is no longer available.");return;}
     if (view === "projects") {
       let projectId = null;
       try {
@@ -384,7 +392,7 @@
 
       if (projectId) {
         await Promise.all([loadQuickTasks(), loadProjects()]);
-        await openProjectDrawer(projectId,type==="PROJECT_TASK"?notification.record_id:null);
+        await openProjectDrawer(projectId);
       }
     }
   }
@@ -427,16 +435,15 @@
         const notification = rows[Number(el.dataset.notificationIndex)];
         if (!notification) return;
         try {
-          $("notification-panel").hidden = true;
-          await navigateNotification(notification);
           if (!notification.is_read) {
             await rpc("mark_notification_read", {
               p_session_token: sessionToken,
               p_notification_id: notification.notification_id,
               p_mark_all: false
             });
-            window.dispatchEvent(new CustomEvent("tasktracker:notifications-changed"));
           }
+          $("notification-panel").hidden = true;
+          await navigateNotification(notification);
           await loadNotifications();
         } catch (error) {
           showError(error);
@@ -464,7 +471,7 @@
       return;
     }
 
-    host.innerHTML = routineTasks.map((task) => `<div class="routine-card ${task.is_complete ? "done" : ""}" data-routine-id="${esc(task.routine_id)}">
+    host.innerHTML = routineTasks.map((task) => `<div class="routine-card ${task.is_complete ? "done" : ""}">
       <div class="routine-main">
         <input class="routine-check" type="checkbox" data-id="${esc(task.routine_id)}" ${task.is_complete ? "checked" : ""}>
         <div style="flex:1">
@@ -651,13 +658,10 @@
     });
     $("quick-modal").hidden = true;
     await Promise.all([loadQuickTasks(), loadNotifications()]);
-    if(currentView==="mywork")await loadCommandCenter();
     setMessage("Quick task saved.", "success");
   }
 
-  let projectsRequest=0;
   async function loadProjects() {
-    const request=++projectsRequest,token=sessionToken;
     const filter = $("project-status").value;
     const backendStatus = ["OPEN", "ONGOING", "ON_HOLD", "COMPLETE"].includes(filter) ? filter : null;
     const data = await rpc("get_work_hub_projects", {
@@ -666,7 +670,6 @@
       p_owner_employee_id: $("project-owner").value || null,
       p_search: $("project-search").value.trim() || null
     });
-    if(request!==projectsRequest||token!==sessionToken)return;
     projects = Array.isArray(data) ? data : [];
     if (filter === "ACTIVE") projects = projects.filter((project) => project.status !== "COMPLETE");
     const categoryFilters = selectedProjectCategoryFilters();
@@ -681,11 +684,6 @@
     renderProjects();
   }
 
-  function projectPlanningSummary(p){
-    const total=Number(p.total_task_count)||0, done=Number(p.completed_task_count)||0, pct=total?Math.round(100*done/total):0;
-    return `<div class="center-project-plan"><span class="pill">${esc(kindLabels[p.work_kind]||"Unclassified")}</span><span class="pill">${esc(healthLabels[p.health]||"Not assessed")}</span><span class="pill">${esc(priorityLabels[p.priority]||"Normal")} priority</span><span>${done}/${total} tasks complete</span>${total?`<div class="center-progress" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Task completion"><span style="width:${pct}%"></span></div>`:""}${p.waiting_task_count?`<span>${Number(p.waiting_task_count)} waiting</span>`:""}${p.next_review_date?`<span>Review ${esc(p.next_review_date)}</span>`:""}</div>${p.next_milestone?`<div class="center-detail"><strong>Next milestone:</strong> ${esc(p.next_milestone)}</div>`:""}`;
-  }
-
   function renderProjects() {
     const host = $("project-list");
     if (!projects.length) {
@@ -693,14 +691,7 @@
       return;
     }
 
-    const health=$("portfolio-health").value, priority=$("portfolio-priority").value;
-    let displayed=projects.filter(p=>(!health||p.health===health)&&(!priority||p.priority===priority));
-    const rank={CRITICAL:0,HIGH:1,NORMAL:2,LOW:3};
-    if($("portfolio-sort").value==="PRIORITY")displayed.sort((a,b)=>(rank[a.priority]??2)-(rank[b.priority]??2));
-    if($("portfolio-sort").value==="REVIEW")displayed.sort((a,b)=>(a.next_review_date||"9999").localeCompare(b.next_review_date||"9999"));
-    if(!displayed.length){host.innerHTML='<div class="empty">No projects match these filters.</div>';return;}
-    host.classList.toggle("portfolio-compact",$("portfolio-layout").value==="COMPACT");
-    host.innerHTML = displayed.map((project) => `<article class="project-card" data-id="${esc(project.project_id)}" style="border-left-color:${esc(project.theme_color || "#2563eb")}">
+    host.innerHTML = projects.map((project) => `<article class="project-card" data-id="${esc(project.project_id)}" style="border-left-color:${esc(project.theme_color || "#2563eb")}">
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
         <div style="min-width:0"><div class="card-title" style="font-size:17px">${esc(project.title)}</div><div class="muted" style="margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(rich.plain(project.description))}</div></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end"><span class="pill">${esc(statusLabel(project.status))}</span>${project.category_name ? '<span class="pill" style="background:#ede9fe;color:#5b21b6">'+esc(project.category_name)+'</span>' : '<span class="pill" style="background:#f1f5f9;color:#64748b">Uncategorized</span>'}</div>
@@ -713,8 +704,7 @@
         <span>Last activity: ${esc(lastActivityText(project.last_activity_at))}</span>
         ${Number(project.pinned_update_count || 0) ? `<span>📌 ${Number(project.pinned_update_count)} pinned</span>` : ""}
       </div>
-      ${projectPlanningSummary(project)}
-      ${project.can_edit_project ? `<div class="project-actions"><button class="ghost small project-plan" type="button" data-id="${esc(project.project_id)}">Planning</button><button class="ghost small edit-project" type="button" data-id="${esc(project.project_id)}">Settings</button>${project.status !== "COMPLETE" ? `<button class="success small complete-project" type="button" data-id="${esc(project.project_id)}">Complete</button>` : ""}</div>` : ""}
+      ${project.can_edit_project ? `<div class="project-actions"><button class="ghost small edit-project" type="button" data-id="${esc(project.project_id)}">Settings</button>${project.status !== "COMPLETE" ? `<button class="success small complete-project" type="button" data-id="${esc(project.project_id)}">Complete</button>` : ""}</div>` : ""}
     </article>`).join("");
 
     host.querySelectorAll(".project-card").forEach((el) => el.addEventListener("click", (event) => {
@@ -722,7 +712,6 @@
       openProjectDrawer(el.dataset.id).catch(showError);
     }));
 
-    host.querySelectorAll(".project-plan").forEach(el=>el.addEventListener("click",event=>{event.stopPropagation();const project=projects.find(p=>p.project_id===el.dataset.id);if(project)openPlanningModal(project,true);}));
     host.querySelectorAll(".edit-project").forEach((el) => el.addEventListener("click", (event) => {
       event.stopPropagation();
       openProjectModal(projects.find((project) => project.project_id === el.dataset.id));
@@ -731,9 +720,7 @@
     host.querySelectorAll(".complete-project").forEach((el) => el.addEventListener("click", async (event) => {
       event.stopPropagation();
       const project = projects.find((item) => item.project_id === el.dataset.id);
-      if (!project) return;
-      if(Number(project.open_task_count)>0){setMessage("Resolve the project’s open tasks before closing it.","error");return;}
-      if (!confirm(`Mark ${project.title} complete?`)) return;
+      if (!project || !confirm(`Mark ${project.title} complete?`)) return;
       try {
         await saveProjectRecord(project, "COMPLETE");
         await Promise.all([loadProjects(), loadNotifications()]);
@@ -833,8 +820,7 @@
 
     $("project-modal").hidden = true;
     await Promise.all([loadProjects(), loadNotifications()]);
-    if (activeProject?.project_id === payload.project_id&&$("project-drawer").classList.contains("open")) await openProjectDrawer(payload.project_id);
-    if(currentView==="mywork")await loadCommandCenter();
+    if (activeProject?.project_id === payload.project_id) await openProjectDrawer(payload.project_id);
     setMessage("Project saved.", "success");
   }
 
@@ -932,25 +918,12 @@
     }
   }
 
-  let drawerRequest=0;
-  let commentPosting=false;
-  async function openProjectDrawer(projectId,taskId=null) {
-    if(commentPosting||window.WorkHubAttachments?.isPosting?.())throw new Error("Wait for the current comment or attachment to finish posting.");
-    if(window.WorkHubAttachments?.canSwitch?.(projectId)===false)throw new Error("Project navigation cancelled.");
-    const request=++drawerRequest, token=sessionToken;
-    const detail = await rpc("get_work_hub_project_detail", {
+  async function openProjectDrawer(projectId) {
+    activeProjectDetail = await rpc("get_work_hub_project_detail", {
       p_session_token: sessionToken,
       p_project_id: projectId
     });
-    if(request!==drawerRequest||token!==sessionToken)return;
-    activeProjectDetail=detail;
     activeProject = activeProjectDetail.project;
-    if(taskId){
-      const task=detail.tasks?.find(t=>String(t.project_task_id)===String(taskId));
-      if(!task)throw new Error("The linked project task is no longer available.");
-      expandedTaskComments.add(String(taskId));drawerTabs.set(String(projectId),"TASKS");
-      if(task.status==="COMPLETE")projectCompletedTasksVisibility.set(String(projectId),true);
-    }
     if (!projectSystemNotesVisibility.has(String(projectId))) {
       projectSystemNotesVisibility.set(String(projectId), false);
     }
@@ -965,14 +938,9 @@
     renderProjectDrawer();
     $("drawer-overlay").classList.add("open");
     $("project-drawer").classList.add("open");
-    if(taskId)focusRecord("data-project-task-id",taskId);
   }
-  window.addEventListener("workhub:refresh-project",event=>{if(activeProject?.project_id===event.detail?.projectId&&$("project-drawer").classList.contains("open"))openProjectDrawer(event.detail.projectId).catch(showError);});
 
   function closeProjectDrawer() {
-    if(commentPosting||window.WorkHubAttachments?.isPosting?.()){setMessage("Wait for the current comment or attachment to finish posting.","error");return;}
-    drawerRequest++;
-    if(window.location.search){const params=new URLSearchParams(window.location.search);params.delete("project_id");params.delete("task_id");history.replaceState(null,"",window.location.pathname+(params.size?"?"+params.toString():"")+window.location.hash);}
     $("drawer-overlay").classList.remove("open");
     $("project-drawer").classList.remove("open");
     $("mention-menu").hidden = true;
@@ -1007,7 +975,6 @@
       : "";
     const taskActions = [
       `<button class="ghost small toggle-task-comments" data-id="${esc(taskId)}" type="button">${expanded ? "Hide Comments" : "Comments"} (${comments.length})</button>`,
-      task.can_edit ? `<button class="ghost small plan-project-task" data-id="${esc(taskId)}" type="button">Plan</button>` : "",
       task.can_edit ? `<button class="ghost small edit-project-task" data-id="${esc(taskId)}" type="button">Edit</button>` : "",
       task.can_toggle
         ? (task.status === "OPEN"
@@ -1034,31 +1001,13 @@
     return `<div class="task-item ${task.status === "COMPLETE" ? "done" : ""}" data-project-task-id="${esc(taskId)}">
       <div class="card-title">${esc(task.description)}</div>
       <div class="muted" style="font-size:12px;margin-top:5px">${esc(task.assigned_employee_name)} · <span class="project-task-created" title="${esc(projectTaskCreated(task.created_at,true))}">Created ${esc(projectTaskCreated(task.created_at))}</span>${task.due_date ? ` · Due ${esc(task.due_date)}` : ""}${completedMeta}</div>
-      <div class="center-project-plan"><span class="pill">${esc(stageLabels[task.status==="COMPLETE"?"COMPLETE":task.work_stage]||"Not staged")}</span><span class="pill">${esc(priorityLabels[task.priority]||"Normal")} priority</span>${task.follow_up_date?`<span>Follow up ${esc(task.follow_up_date)}</span>`:""}</div>
-      ${task.waiting_on?`<div class="center-detail"><strong>Waiting on:</strong> ${esc(task.waiting_on)}</div>`:""}${task.next_action?`<div class="center-detail"><strong>Next:</strong> ${esc(task.next_action)}</div>`:""}
       ${task.link_url ? `<div class="links"><a href="${esc(task.link_url)}" target="_blank" rel="noopener noreferrer">${esc(task.link_text || "Task Link")}</a></div>` : ""}
       <div class="project-actions">${taskActions}</div>
       ${commentsHtml}
     </div>`;
   }
 
-  const drawerDrafts=new Map();
-  const drawerTabs=new Map();
-  function applyDrawerTab(projectId,tab){
-    const drawer=$("drawer-content");drawerTabs.set(projectId,tab);
-    drawer.querySelectorAll("[data-drawer-tab]").forEach(b=>{b.classList.toggle("active",b.dataset.drawerTab===tab);b.setAttribute("aria-pressed",String(b.dataset.drawerTab===tab));});
-    for(const [selector,kind] of [[".project-summary-section","OVERVIEW"],[".project-tasks-section","TASKS"],[".project-comments-section","DISCUSSION"],[".project-update-section","DISCUSSION"]]){const section=drawer.querySelector(selector);if(section)section.hidden=tab!=="ALL"&&tab!==kind;}
-  }
   function renderProjectDrawer() {
-    if(commentPosting||window.WorkHubAttachments?.isPosting?.())return;
-    const drawer=$("drawer-content"), previousId=drawer.dataset.projectId, scroll=drawer.scrollTop;
-    if(previousId){
-      for(const input of drawer.querySelectorAll("#project-comment,[data-task-comment-input]")){
-        const key=previousId+":"+input.id;
-        if(rich.plain(input))drawerDrafts.set(key,{body:rich.get(input),mentions:[...(queuedMentionIdsByInput.get(input)||[])]});
-        else drawerDrafts.delete(key);
-      }
-    }
     const project = activeProjectDetail.project;
     const access = activeProjectDetail.viewer_access || {};
     const tasks = activeProjectDetail.tasks || [];
@@ -1076,7 +1025,6 @@
     const sortedUpdates = [...visibleUpdates].sort((a, b) => {
       const aTime = new Date(a.created_at).getTime() || 0;
       const bTime = new Date(b.created_at).getTime() || 0;
-      if(!!a.is_pinned!==!!b.is_pinned)return a.is_pinned?-1:1;
       return projectCommentSort === "OLDEST" ? aTime - bTime : bTime - aTime;
     });
     const hiddenSystemCount = updates.filter((update) => update.update_type === "SYSTEM").length;
@@ -1095,13 +1043,9 @@
         </div>`
       : "";
 
-    drawer.dataset.projectId=projectId;
     $("drawer-content").innerHTML = `
-      <div class="tabs drawer-tabs">${[["ALL","All"],["OVERVIEW","Overview"],["TASKS","Tasks"],["DISCUSSION","Discussion"]].map(([key,label])=>`<button data-drawer-tab="${key}" class="tab" type="button">${label}</button>`).join("")}</div>
       <section class="project-section project-summary-section">
         <div class="section-title"><h2>Project Description</h2>${access.can_edit_project ? '<button id="drawer-edit-project" class="ghost small" type="button">Project Settings</button>' : ""}</div>
-        ${projectPlanningSummary(project)}
-        ${access.can_edit_project?'<button class="ghost small" id="drawer-plan-project" type="button">Project Planning</button>':""}
         <div class="project-description wh-rich-output">${rich.render(project.description)}</div>
         <div class="project-meta"><span><strong>Additional Participants:</strong> ${(project.participants || []).map((x) => esc(x.employee_name)).join(", ") || "None"}</span></div><div class="muted" style="font-size:11px;margin-top:5px">The project owner and creator receive comment notifications automatically (the creator must still have project access).</div>
       </section>
@@ -1139,9 +1083,6 @@
         </div>
       </section>`;
 
-    drawer.querySelectorAll("[data-drawer-tab]").forEach(b=>b.addEventListener("click",()=>applyDrawerTab(projectId,b.dataset.drawerTab)));
-    applyDrawerTab(projectId,drawerTabs.get(projectId)||"ALL");
-    $("drawer-plan-project")?.addEventListener("click",()=>openPlanningModal(project,true));
     $("drawer-edit-project")?.addEventListener("click", () => {
       openProjectModal(projects.find((x) => x.project_id === project.project_id) || { ...project, can_edit_project: true });
     });
@@ -1158,7 +1099,6 @@
         renderProjectDrawer();
       });
     });
-    $("drawer-content").querySelectorAll(".plan-project-task").forEach(el=>el.addEventListener("click",()=>{const task=tasks.find(t=>t.project_task_id===el.dataset.id);if(task)openPlanningModal({...task,source:"PROJECT"});}));
     $("drawer-content").querySelectorAll(".edit-project-task").forEach((el) => {
       el.addEventListener("click", () => openProjectTaskModal(tasks.find((task) => task.project_task_id === el.dataset.id)));
     });
@@ -1188,12 +1128,6 @@
       renderProjectDrawer();
     });
     rich.enhanceAll($("drawer-content"));
-    for(const input of drawer.querySelectorAll("#project-comment,[data-task-comment-input]")){
-      const draft=drawerDrafts.get(projectId+":"+input.id);
-      if(draft){rich.set(input,draft.body);queuedMentionIdsByInput.set(input,new Set(draft.mentions));}
-    }
-    drawer.scrollTop=previousId===projectId?scroll:0;
-    window.dispatchEvent(new CustomEvent("workhub:project-rendered",{detail:{projectId}}));
     $("post-project-comment")?.addEventListener("click", postProjectUpdate);
     $("project-comment")?.addEventListener("input", handleMentionInput);
   }
@@ -1338,44 +1272,38 @@
   }
 
   async function postProjectUpdate() {
-    const button=$("post-project-comment");if(button.disabled||commentPosting)return;
-    const projectId=activeProject.project_id;
     const input = $("project-comment");
     const body = rich.get(input);
     const plainBody = rich.plain(input);
     if (!plainBody) return;
-    button.disabled=true;commentPosting=true;
     try {
       await rpc("add_work_hub_project_update", {
         p_session_token: sessionToken,
-        p_project_id: projectId,
+        p_project_id: activeProject.project_id,
         p_project_task_id: null,
         p_body: body,
         p_mention_employee_ids: detectedMentionIds(plainBody, input)
       });
       rich.clear(input);
       queuedMentionIdsByInput.delete(input);
-      drawerDrafts.delete(projectId+":"+input.id);commentPosting=false;
-      await Promise.all([activeProject?.project_id===projectId&&$("project-drawer").classList.contains("open")?openProjectDrawer(projectId):Promise.resolve(), loadProjects(), loadNotifications()]);
+      await Promise.all([openProjectDrawer(activeProject.project_id), loadProjects(), loadNotifications()]);
       setMessage("Project comment posted.", "success");
     } catch (error) {
       showError(error);
-    } finally{button.disabled=false;commentPosting=false;}
+    }
   }
 
   async function postTaskComment(taskId) {
-    const button=[...$("drawer-content").querySelectorAll(".post-task-comment")].find(el=>el.dataset.id===String(taskId));if(!button||button.disabled||commentPosting)return;
-    const projectId=activeProject.project_id;
     const input = Array.from($("drawer-content").querySelectorAll("[data-task-comment-input]"))
       .find((el) => String(el.dataset.taskCommentInput || "") === String(taskId));
     const body = rich.get(input);
     const plainBody = rich.plain(input);
     if (!plainBody) return;
-    button.disabled=true;commentPosting=true;
+
     try {
       await rpc("add_work_hub_project_update", {
         p_session_token: sessionToken,
-        p_project_id: projectId,
+        p_project_id: activeProject.project_id,
         p_project_task_id: taskId,
         p_body: body,
         p_mention_employee_ids: detectedMentionIds(plainBody, input)
@@ -1383,12 +1311,11 @@
       rich.clear(input);
       queuedMentionIdsByInput.delete(input);
       expandedTaskComments.add(String(taskId));
-      drawerDrafts.delete(projectId+":"+input.id);commentPosting=false;
-      await Promise.all([activeProject?.project_id===projectId&&$("project-drawer").classList.contains("open")?openProjectDrawer(projectId):Promise.resolve(), loadProjects(), loadNotifications()]);
+      await Promise.all([openProjectDrawer(activeProject.project_id), loadProjects(), loadNotifications()]);
       setMessage("Task comment posted.", "success");
     } catch (error) {
       showError(error);
-    } finally{button.disabled=false;commentPosting=false;}
+    }
   }
 
 
@@ -1512,7 +1439,7 @@
       return;
     }
 
-    host.innerHTML = rows.map((task) => `<div class="queue-card" data-queue-id="${esc(task.supervisor_task_id)}">
+    host.innerHTML = rows.map((task) => `<div class="queue-card">
       <h3>${esc(task.title || task.task_type_name)}</h3>
       <div class="muted" style="font-size:12px">${esc([
         task.task_type_name,
@@ -1632,178 +1559,7 @@
     setMessage(`Task assigned to ${result.assigned_supervisor_name}.`, "success");
   }
 
-  // Daily Command Center - existing source records remain authoritative.
-  let centerRows = [], centerNotes = [], centerRequest = 0;
-  let planningRecord = null, noteRecord = null;
-  const stageLabels = {NOT_STARTED:"Not started / not staged", IN_PROGRESS:"In progress", WAITING:"Waiting", READY_FOR_REVIEW:"Ready for review", COMPLETE:"Complete"};
-  const priorityLabels = {LOW:"Low",NORMAL:"Normal",HIGH:"High",CRITICAL:"Critical"};
-  const healthLabels = {NOT_ASSESSED:"Not assessed",ON_TRACK:"On track",AT_RISK:"At risk",BLOCKED:"Blocked"};
-  const kindLabels = {UNCLASSIFIED:"Unclassified",PROJECT:"Project",INITIATIVE:"Initiative",ONGOING_RESPONSIBILITY:"Ongoing responsibility",DISCUSSION:"Discussion"};
-  const toOptions = (obj,value) => Object.entries(obj).map(([k,v])=>`<option value="${esc(k)}" ${k===value?"selected":""}>${esc(v)}</option>`).join("");
-  const datePlus = (days) => { const d=new Date(todayLocal()+"T12:00:00"); d.setDate(d.getDate()+days); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-"); };
-  const isActive = r => r.status !== "COMPLETE";
-  const actionDates = r => [r.due_date,r.follow_up_date].filter(Boolean);
-  const bucketTests = {
-    ACTIVE:isActive, TODAY:r=>isActive(r)&&actionDates(r).includes(todayLocal()),
-    OVERDUE:r=>isActive(r)&&actionDates(r).some(d=>d<todayLocal()),
-    UPCOMING:r=>isActive(r)&&actionDates(r).some(d=>d>todayLocal()&&d<=datePlus(7)),
-    WAITING:r=>isActive(r)&&r.work_stage==="WAITING",
-    REVIEW:r=>isActive(r)&&r.work_stage==="READY_FOR_REVIEW",
-    UNSCHEDULED:r=>isActive(r)&&["PROJECT","QUICK","QUEUE"].includes(r.source)&&!r.due_date&&!r.follow_up_date,
-    EXCEPTIONS:r=>isActive(r)&&r.project_status==="COMPLETE",
-    COMPLETED:r=>!isActive(r)
-  };
-  const bucketLabels={ACTIVE:"All active",TODAY:"Today",OVERDUE:"Overdue",UPCOMING:"Next 7 days",WAITING:"Waiting",REVIEW:"Ready for review",UNSCHEDULED:"Unscheduled",EXCEPTIONS:"Closed project / open tasks",COMPLETED:"Completed"};
-  function setupCommandCenter() {
-    $("center-scope").innerHTML='<option value="MY">My work</option><option value="DELEGATED">Delegated by me</option>'+(canManage()?'<option value="ALL">All authorized work</option>':"");
-    $("center-person").innerHTML=optionHtml(assignmentPeople(),bootstrap.viewer.employee_id);
-    $("center-person").disabled=!canManage();
-  }
-  async function loadCommandCenter() {
-    if(!bootstrap || !sessionToken)return;
-    const request=++centerRequest, token=sessionToken, viewer=bootstrap.viewer.employee_id;
-    const scope=$("center-scope").value||"MY", target=scope==="MY"?($("center-person").value||viewer):viewer;
-    $("center-person").disabled=!canManage()||scope!=="MY";
-    $("center-person").parentElement.hidden=scope!=="MY";
-    $("center-notes-panel").hidden=scope!=="MY"||target!==viewer;
-    $("center-status").textContent="Loading work…";
-    $("center-list").innerHTML="";
-    $("center-counts").innerHTML="";
-    $("center-notes-panel").hidden=scope!=="MY"||target!==viewer;
-    $("center-notes-list").innerHTML="";
-    centerRows=[]; centerNotes=[];
-    const role=bootstrap.viewer.role;
-    const queueAllowed=["Supervisor","Manager","Administrator"].includes(role);
-    const args={p_session_token:token,p_target_employee_id:target,p_scope:scope,p_include_completed:true};
-    const routineArgs={p_session_token:token,p_target_employee_id:target,p_view_date:todayLocal()};
-    const results=await Promise.allSettled([
-      rpc("get_work_hub_command_center",args),
-      scope==="MY"?rpc("get_work_hub_routines",{...routineArgs,p_recurrence:"DAILY"}):Promise.resolve(null),
-      scope==="MY"?rpc("get_work_hub_routines",{...routineArgs,p_recurrence:"WEEKLY"}):Promise.resolve(null),
-      scope==="MY"&&queueAllowed?rpc("get_my_supervisor_tasks",{p_session_token:token,p_include_completed:true}):Promise.resolve(null),
-      scope==="MY"&&target===viewer?rpc("get_work_hub_personal_notes",{p_session_token:token}):Promise.resolve(null)
-    ]);
-    if(request!==centerRequest||token!==sessionToken)return;
-    if(results[0].status==="rejected"){
-      $("center-status").textContent="Project and quick tasks could not load. Use Refresh to retry.";
-      showError(results[0].reason);return;
-    }
-    centerRows=Array.isArray(results[0].value)?results[0].value:[];
-    [1,2].forEach(i=>{
-      if(results[i].status!=="fulfilled")return;
-      for(const r of results[i].value?.tasks||[])centerRows.push({id:r.routine_id,source:i===1?"DAILY":"WEEKLY",description:r.title,next_action:r.description,assigned_employee_id:target,period_date:r.period_date,status:r.is_complete?"COMPLETE":"OPEN",work_stage:"NOT_STARTED",due_date:i===1?todayLocal():null,priority:"NORMAL"});
-    });
-    if(results[3].status==="fulfilled"&&Array.isArray(results[3].value)){
-      for(const r of results[3].value.filter(r=>r.assigned_supervisor_id===target&&r.status!=="Cancelled"))
-        centerRows.push({id:r.supervisor_task_id,source:"QUEUE",description:r.title||r.task_type_name,next_action:r.details,assigned_employee_id:target,assigned_employee_name:r.assigned_supervisor_name,work_stage:r.status==="In Progress"?"IN_PROGRESS":"NOT_STARTED",priority:({Urgent:"CRITICAL",High:"HIGH",Normal:"NORMAL",Low:"LOW"})[r.priority]||"NORMAL",status:r.status==="Completed"?"COMPLETE":"OPEN",due_date:r.due_date});
-    }
-    if(results[4].status==="fulfilled")centerNotes=Array.isArray(results[4].value)?results[4].value:[];
-    const failed=results.slice(1).filter(r=>r.status==="rejected").length;
-    $("center-status").textContent=(scope==="MY"?"Project tasks, quick tasks, current routines"+(queueAllowed?", and authorized supervisor queue.":"."):"Project and quick tasks only.")+(failed?" Some sources could not load; refresh to retry.":"");
-    if(results[4].status==="rejected")$("center-notes-list").textContent="Personal notes could not load.";
-    else renderCenterNotes();
-    renderCommandCenter();
-  }
-  function renderCommandCenter() {
-    const bucket=$("center-bucket").value||"ACTIVE",query=$("center-search").value.trim().toLowerCase(),source=$("center-source").value;
-    const sourceLabels={PROJECT:"Project task",QUICK:"Quick task",DAILY:"Daily routine",WEEKLY:"Weekly routine",QUEUE:"Operations queue"};
-    const candidates=centerRows.filter(r=>(!source||source===r.source)&&(!query||[r.description,r.project_title,r.assigned_employee_name,r.waiting_on,r.next_action].some(v=>String(v||"").toLowerCase().includes(query))));
-    $("center-counts").innerHTML=Object.entries(bucketLabels).map(([key,label])=>`<button type="button" class="center-count ${key===bucket?"selected":""}" data-bucket="${key}"><strong>${candidates.filter(bucketTests[key]).length}</strong><span>${label}</span></button>`).join("");
-    const rank={CRITICAL:0,HIGH:1,NORMAL:2,LOW:3};
-    const selected=candidates.filter(bucketTests[bucket]||isActive).sort((a,b)=>(rank[a.priority]??2)-(rank[b.priority]??2)||((actionDates(a).sort()[0]||"9999").localeCompare(actionDates(b).sort()[0]||"9999"))||String(a.description).localeCompare(String(b.description)));
-    const host=$("center-list");
-    host.innerHTML=selected.length?selected.map(r=>`<article class="center-task ${r.status==="COMPLETE"?"center-done":""}" data-center-id="${esc(r.id)}" data-source="${esc(r.source)}">
-      <div class="center-task-body"><div class="center-label">${esc(sourceLabels[r.source]||r.source)}${r.project_title?" · "+esc(r.project_title):""}${r.project_status==="COMPLETE"&&isActive(r)?' <span class="center-alert">Closed project</span>':""}</div>
-      <div class="card-title">${esc(r.description)}</div><div class="project-meta"><span>${esc(r.assigned_employee_name||($("center-person").selectedOptions[0]?.textContent||""))}</span>
-      ${r.due_date?`<span class="${isActive(r)&&r.due_date<todayLocal()?"center-alert":""}">Due ${esc(r.due_date)}</span>`:""}
-      ${r.follow_up_date?`<span class="${isActive(r)&&r.follow_up_date<todayLocal()?"center-alert":""}">Follow up ${esc(r.follow_up_date)}</span>`:""}
-      ${r.source==="PROJECT"||r.source==="QUICK"?`<span>${esc(stageLabels[r.status==="COMPLETE"?"COMPLETE":r.work_stage])}</span><span>${esc(priorityLabels[r.priority])} priority</span>`:""}
-      </div>${r.source==="QUICK"&&/^https?:\/\//i.test(r.link_url||"")?`<div class="links"><a href="${esc(r.link_url)}" target="_blank" rel="noopener noreferrer">${esc(r.link_text||"Task link")}</a></div>`:""}${r.waiting_on?`<div class="center-detail"><strong>Waiting on:</strong> ${esc(r.waiting_on)}</div>`:""}${r.next_action?`<div class="center-detail"><strong>Next:</strong> ${esc(r.next_action)}</div>`:""}${r.completion_notes&&r.status==="COMPLETE"?`<div class="center-detail"><strong>Completion:</strong> ${esc(r.completion_notes)}</div>`:""}</div>
-      <div class="center-actions">${r.source!=="QUICK"||r.can_edit?`<button class="ghost small" data-center-action="open" type="button">${r.source==="QUICK"?"Edit":"Open"}</button>`:""}${r.can_plan?'<button class="ghost small" data-center-action="plan" type="button">Plan</button>':""}${r.can_toggle?`<button class="${isActive(r)?"success":"ghost"} small" data-center-action="toggle" type="button">${isActive(r)?"Complete":"Reopen"}</button>`:""}</div></article>`).join(""):'<div class="empty">No work matches these filters.</div>';
-  }
-  async function centerOpen(r) {
-    if(r.source==="PROJECT"){switchView("projects");await openProjectDrawer(r.project_id,r.id);}
-    else if(r.source==="QUICK")openQuickModal({...r,quick_task_id:r.id});
-    else if(r.source==="QUEUE"){switchView("queue");$("queue-completed").checked=r.status==="COMPLETE";await loadQueue(); focusRecord("data-queue-id",r.id);}
-    else{
-      routineMode=r.source==="WEEKLY"?"WEEKLY":"DAILY";
-      $("routine-weekly").classList.toggle("active",routineMode==="WEEKLY");$("routine-daily").classList.toggle("active",routineMode==="DAILY");
-      $("routine-employee").value=r.assigned_employee_id;$("routine-date").value=todayLocal();
-      switchView("routines");await loadRoutines();focusRecord("data-routine-id",r.id);
-    }
-  }
-  function focusRecord(attr,id){
-    const el=[...document.querySelectorAll("["+attr+"]")].find(el=>el.getAttribute(attr)===String(id));
-    if(el){el.classList.add("center-focus");el.scrollIntoView({block:"center",behavior:"smooth"});setTimeout(()=>el.classList.remove("center-focus"),2200);}
-    return !!el;
-  }
-  async function centerToggle(r,button){
-    button.disabled=true;
-    try{
-      const p={p_session_token:sessionToken,p_is_complete:isActive(r)};
-      if(r.source==="PROJECT")await rpc("toggle_work_hub_project_task",{...p,p_project_task_id:r.id});
-      else await rpc("toggle_work_hub_quick_task",{...p,p_quick_task_id:r.id});
-      await Promise.all([loadCommandCenter(),loadNotifications()]);
-    }catch(e){showError(e);button.disabled=false;}
-  }
-  function openPlanningModal(r,project=false){
-    planningRecord={...r,project};
-    $("plan-title").textContent=project?"Project planning":"Task planning";
-    $("plan-record-title").textContent=project?r.title:r.description;
-    $("plan-task-fields").hidden=project;$("plan-project-fields").hidden=!project;
-    $("plan-stage").innerHTML=toOptions(Object.fromEntries(Object.entries(stageLabels).filter(([k])=>k!=="COMPLETE")),r.work_stage||"NOT_STARTED");
-    $("plan-priority").innerHTML=toOptions(priorityLabels,r.priority||"NORMAL");
-    $("plan-kind").innerHTML=toOptions(kindLabels,r.work_kind||"UNCLASSIFIED");
-    $("plan-health").innerHTML=toOptions(healthLabels,r.health||"NOT_ASSESSED");
-    for(const [id,value] of Object.entries({"plan-due":r.due_date,"plan-follow":r.follow_up_date,"plan-wait":r.waiting_on,"plan-next":r.next_action,"plan-completion":r.completion_notes,"plan-review":r.next_review_date,"plan-milestone":r.next_milestone}))$(id).value=value||"";
-    $("plan-error").hidden=true;$("plan-modal").hidden=false;
-  }
-  async function savePlanning(event){
-    event.preventDefault();const r=planningRecord;if(!r)return;
-    const button=$("plan-save");if(button.disabled)return;button.disabled=true;
-    const val=id=>$(id).value.trim()||null;
-    try{
-      if(r.project)await rpc("save_work_hub_project_plan",{p_session_token:sessionToken,p_project_id:r.project_id,p_work_kind:val("plan-kind"),p_health:val("plan-health"),p_priority:val("plan-priority"),p_next_review_date:val("plan-review"),p_next_milestone:val("plan-milestone")});
-      else await rpc("save_work_hub_task_plan",{p_session_token:sessionToken,p_source:r.source,p_task_id:r.id||r.project_task_id,p_work_stage:val("plan-stage"),p_priority:val("plan-priority"),p_due_date:val("plan-due"),p_follow_up_date:val("plan-follow"),p_waiting_on:val("plan-wait"),p_next_action:val("plan-next"),p_completion_notes:val("plan-completion")});
-      $("plan-modal").hidden=true;planningRecord=null;
-      if(currentView==="mywork")await loadCommandCenter();
-      else await loadProjects();
-      if($("project-drawer").classList.contains("open")&&activeProject)await openProjectDrawer(activeProject.project_id);
-      setMessage("Planning saved.","success");
-    }catch(e){$("plan-error").hidden=false;$("plan-error").textContent=e.message||String(e);}
-    finally{button.disabled=false;}
-  }
-  function renderCenterNotes(){
-    $("center-notes-list").innerHTML=centerNotes.length?centerNotes.map(n=>`<article class="center-note"><div style="white-space:pre-wrap">${esc(n.body)}</div>${n.follow_up_date?`<div class="${n.follow_up_date<todayLocal()?"center-alert":"muted"}">Follow up: ${esc(n.follow_up_date)}${n.follow_up_date<todayLocal()?" · Overdue":n.follow_up_date===todayLocal()?" · Today":""}</div>`:""}<div class="project-actions"><button class="ghost small" data-note-edit="${esc(n.id)}" type="button">Edit</button></div></article>`).join(""):'<div class="empty">No personal notes yet.</div>';
-  }
-  function openNote(n=null){noteRecord=n;$("note-body").value=n?.body||"";$("note-follow").value=n?.follow_up_date||"";$("note-delete").hidden=!n;$("note-modal").hidden=false;$("note-error").hidden=true;}
-  async function saveNote(deleteNote=false){
-    const b=$("note-save");if(b.disabled)return;b.disabled=true;$("note-delete").disabled=true;
-    try{
-      await rpc("save_work_hub_personal_note",{p_session_token:sessionToken,p_note_id:noteRecord?.id||null,p_body:$("note-body").value.trim(),p_follow_up_date:$("note-follow").value||null,p_delete:deleteNote});
-      $("note-modal").hidden=true;noteRecord=null;await loadCommandCenter();
-    }catch(e){$("note-error").hidden=false;$("note-error").textContent=e.message||String(e);}
-    finally{b.disabled=false;$("note-delete").disabled=false;}
-  }
-  function bindCommandCenter(){
-    for(const id of ["center-scope","center-person"])$(id).addEventListener("change",()=>loadCommandCenter().catch(showError));
-    for(const id of ["center-source","center-bucket","center-search"])$(id).addEventListener(id==="center-search"?"input":"change",renderCommandCenter);
-    $("center-refresh").addEventListener("click",()=>loadCommandCenter().catch(showError));
-    $("center-add-quick").addEventListener("click",()=>openQuickModal());
-    $("center-add-project").addEventListener("click",()=>openProjectModal());
-    $("center-counts").addEventListener("click",e=>{const b=e.target.closest("[data-bucket]");if(b){$("center-bucket").value=b.dataset.bucket;renderCommandCenter();}});
-    $("center-list").addEventListener("click",e=>{const b=e.target.closest("[data-center-action]"),row=b?.closest("[data-center-id]");if(!row)return;const r=centerRows.find(r=>r.id===row.dataset.centerId&&r.source===row.dataset.source);if(!r)return;
-      if(b.dataset.centerAction==="open")centerOpen(r).catch(showError);else if(b.dataset.centerAction==="plan")openPlanningModal(r);else centerToggle(r,b);
-    });
-    $("plan-form").addEventListener("submit",savePlanning);
-    $("center-add-note").addEventListener("click",()=>openNote());
-    $("center-notes-list").addEventListener("click",e=>{const b=e.target.closest("[data-note-edit]");if(b)openNote(centerNotes.find(n=>n.id===b.dataset.noteEdit));});
-    $("note-form").addEventListener("submit",e=>{e.preventDefault();saveNote();});
-    $("note-delete").addEventListener("click",()=>{if(confirm("Delete this personal note?"))saveNote(true);});
-  }
-
   function bindEvents() {
-    bindCommandCenter();
     $("login-form").addEventListener("submit", login);
     $("sign-out").addEventListener("click", () => signOut().catch(showError));
     document.querySelectorAll("button[data-view]").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)));
@@ -1858,7 +1614,6 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => loadProjects().catch(showError), 250);
     });
-    for(const id of ["portfolio-health","portfolio-priority","portfolio-sort","portfolio-layout"])$(id).addEventListener("change",renderProjects);
     $("refresh-projects").addEventListener("click", () => loadProjects().catch(showError));
     $("close-drawer").addEventListener("click", closeProjectDrawer);
     $("drawer-overlay").addEventListener("click", closeProjectDrawer);
