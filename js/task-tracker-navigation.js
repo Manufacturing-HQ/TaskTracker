@@ -46,13 +46,14 @@
     employees_setup: {
       label: "Employees & Setup",
       href: "management.html#employees",
-      pages: [],
+      pages: ["item-process-verification.html"],
       children: [
         ["Employees","management.html#employees"],
         ["Items","management.html#items"],
         ["BOM","management.html#boms"],
         ["Item / Cycle Time Import","management.html#item-import"],
-        ["BOM Import","management.html#bom-import"]
+        ["BOM Import","management.html#bom-import"],
+        ["Item Process Verification (Pilot)","item-process-verification.html",{adminOnly:true}]
       ]
     },
     project_dashboard: {

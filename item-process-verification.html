@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Item Process Verification | Task Tracker</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#14213b;--nav:#0b1220;--blue:#2563eb;--muted:#64748b;--line:#dbe3ec;--bg:#eef3f8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}[hidden]{display:none!important}button,input,textarea,select{font:inherit}button{cursor:pointer}button:disabled{opacity:.48;cursor:not-allowed}
+.shell{display:grid;grid-template-columns:245px minmax(0,1fr);min-height:100vh}
+.side{background:var(--nav);color:#fff;padding:20px 16px;display:flex;flex-direction:column}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px 20px}.mark{width:42px;height:42px;border-radius:12px;background:var(--blue);display:grid;place-items:center;font-weight:900}
+.side nav{display:grid;gap:7px}.side nav a{color:#cbd5e1;text-decoration:none;padding:11px;border-radius:9px}.side nav a:hover{background:#1f2a40;color:#fff}.side-footer{margin-top:auto}
+.who{background:#1b2a40;border-radius:10px;padding:12px;font-size:12px}.who strong{display:block;font-size:14px}
+main{padding:24px;min-width:0;max-width:1800px;width:100%;margin:0 auto}
+.heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+h1{font-size:29px;margin:0 0 5px}h2{font-size:19px;margin:0 0 12px}h3{font-size:16px;margin:0 0 9px}p{margin:0 0 12px}.muted,.help{color:var(--muted)}.help{font-size:12px;line-height:1.5}
+.pilot{display:inline-block;background:#dbeafe;border:1px solid #93c5fd;color:#1d4ed8;font-size:11px;font-weight:900;border-radius:99px;padding:4px 9px;margin-left:9px;vertical-align:middle}
+.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:17px;margin-bottom:16px;box-shadow:0 5px 17px rgba(25,38,60,.04)}
+.actions,.filters,.tabs{display:flex;align-items:end;gap:9px;flex-wrap:wrap}.tabs{margin-bottom:15px}.tab,.btn{border:1px solid #b8c8d9;background:#fff;border-radius:9px;padding:9px 12px;color:#17243b;font-size:13px;font-weight:800}.tab.active,.btn.primary{background:var(--blue);color:white;border-color:var(--blue)}.btn.small{padding:5px 9px;font-size:12px}.btn.danger{color:#9f1239;border-color:#fecdd3}.btn:hover,.tab:hover{filter:brightness(.97)}
+.field{display:flex;flex-direction:column;gap:5px;min-width:155px;flex:1}.field label{font-size:12px;font-weight:800}.field input,.field textarea,.field select{border:1px solid #b7c5d5;border-radius:8px;padding:9px 10px;background:white;color:#17243b;min-height:38px;width:100%}.field textarea{min-height:85px}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-bottom:16px}.metric{background:white;border:1px solid var(--line);padding:13px;border-radius:12px}.metric strong{display:block;font-size:25px}.metric span{color:var(--muted);font-size:11px;font-weight:750}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.table-wrap{overflow:auto;max-height:66vh;border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:separate;border-spacing:0;min-width:900px;font-size:13px}td,th{padding:10px;border-bottom:1px solid #e5ebf3;text-align:left;vertical-align:top}th{position:sticky;top:0;background:#17243b;color:#fff;z-index:2;white-space:nowrap}tr:hover td{background:#f8fbff}td small{display:block;color:#64748b;margin-top:3px}
+.link{border:0;background:transparent;color:#1d4ed8;text-decoration:underline;font-weight:800;padding:0;text-align:left}.pill{display:inline-block;padding:3px 7px;border-radius:99px;font-size:10px;font-weight:850;background:#e2e8f0;color:#334155}
+.pill.PENDING,.pill.NEEDS_CORRECTION{background:#fef3c7;color:#92400e}.pill.IN_PROGRESS{background:#dbeafe;color:#1d4ed8}.pill.SUBMITTED{background:#ede9fe;color:#6d28d9}.pill.VERIFIED{background:#dcfce7;color:#166534}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px}.notice{padding:11px 14px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:9px;margin-bottom:12px}.message{padding:11px 13px;border-radius:9px;margin-bottom:13px;background:#e2e8f0}.message.error{background:#fee2e2;color:#991b1b}.message.success{background:#dcfce7;color:#166534}
+.card-row{padding:12px 0;border-bottom:1px solid #e2e8f0}.card-row:last-child{border:0}.card-row strong{display:block}
+.check{display:inline-flex;align-items:center;gap:7px;padding:6px 8px;border:1px solid #dbe3ec;border-radius:8px;margin:3px;background:#f8fafc;font-size:12px}.check input{margin:0}
+.question-card{border:1px solid #d4deea;border-radius:10px;padding:13px;margin-bottom:10px;background:#f8fafc}.question-header{display:flex;justify-content:space-between;gap:8px;align-items:center}.question-inputs{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:9px}
+.overlay{position:fixed;inset:0;z-index:5000;background:rgba(10,19,33,.65);display:flex;justify-content:center;align-items:center;padding:14px}.dialog{background:#fff;width:min(1150px,98vw);max-height:95vh;overflow:auto;border-radius:17px;padding:23px;box-shadow:0 20px 75px #0004}.dialog-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:15px;align-items:flex-start}.pre{white-space:pre-wrap;overflow-wrap:anywhere}.survey-q{padding:12px 0;border-top:1px solid #e2e8f0}.survey-q>label{font-weight:850;display:block;margin-bottom:8px}
+.grid-note{display:grid;grid-template-columns:1fr 1fr;gap:10px}.empty{padding:24px;text-align:center;color:var(--muted)}
+@media(max-width:1050px){.metrics{grid-template-columns:repeat(3,1fr)}.grid2{grid-template-columns:1fr}}
+@media(max-width:740px){.shell{grid-template-columns:1fr}.side{min-height:0}.side-footer{display:none}main{padding:14px}.metrics{grid-template-columns:repeat(2,1fr)}.grid3,.grid-note,.question-inputs{grid-template-columns:1fr}.dialog{padding:14px}}
+</style>
+</head>
+<body>
+<div id="access" class="panel" style="max-width:640px;margin:12vh auto" hidden><h2>Item Process Verification Pilot</h2><p id="access-text">Checking administrator access…</p><a class="btn" href="index.html?return_to=item-process-verification.html">Sign in to Task Tracker</a></div>
+<div id="app" class="shell" hidden>
+<aside class="side"><div class="brand"><div class="mark">TT</div><div><strong>Task Tracker</strong><div class="help">Operations Platform</div></div></div>
+<nav class="nav"><a href="index.html">Home</a><a href="management.html#items">Item Master</a><a href="item-changes.html">Item Change Log</a></nav>
+<div class="side-footer"><div class="who"><strong id="side-name"></strong><span>Administrator • Pilot</span></div><button id="sign-out" class="btn" style="width:100%;margin-top:10px">Sign Out</button></div></aside>
+<main><div class="heading"><div><h1>Item Process Verification <span class="pilot">ADMIN PILOT</span></h1><div class="muted">Verify what the system says against the actual build process. No changes are written to Item Master or BOMs.</div></div><div class="actions"><button id="refresh-all" class="btn">Refresh</button><a class="btn" href="management.html#items">Open Item Master</a></div></div>
+<div id="message" hidden></div>
+<div class="metrics" id="metrics"></div>
+<div class="tabs" id="tabs"><button class="tab active" data-tab="catalog">Item Catalog</button><button class="tab" data-tab="templates">Questionnaire Builder</button><button class="tab" data-tab="campaigns">Assign & Report</button><button class="tab" data-tab="mine">My Surveys</button></div>
+<section id="tab-catalog">
+ <div class="panel"><h2>Find Items</h2><div class="filters"><div class="field"><label for="find-text">Search</label><input id="find-text" type="search" placeholder="Item name, ID, or build notes"></div>
+ <div class="field"><label for="find-group">SKU Group</label><select id="find-group"><option value="">All groups</option></select></div>
+ <div class="field"><label for="find-type">Item Type</label><select id="find-type"><option value="">All types</option></select></div>
+ <div class="field"><label for="find-build">Build Type</label><select id="find-build"><option value="">All build types</option></select></div>
+ <label class="check"><input type="checkbox" id="find-inactive">Include inactive</label><button class="btn primary" id="find-apply">Search</button></div></div>
+ <div class="panel"><div class="actions" style="justify-content:space-between;align-items:center"><div><strong id="catalog-total">Items</strong><div class="help" id="catalog-selected">No items selected</div></div>
+ <div class="actions"><button class="btn small" id="select-page">Select Visible</button><button class="btn small" id="clear-selected">Clear Selection</button><button class="btn primary" id="assign-selected">Assign Selected Items</button></div></div>
+ <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th><input id="select-all-page" type="checkbox" aria-label="Select all visible"></th><th>Item</th><th>SKU Group</th><th>Item Type</th><th>Build Type</th><th>Department</th><th>BOMs</th><th>Build Notes</th><th>Details</th></tr></thead><tbody id="catalog-body"></tbody></table></div>
+ <div class="pager"><span class="help" id="catalog-page-label"></span><div class="actions"><button id="catalog-prev" class="btn small">Previous</button><button id="catalog-next" class="btn small">Next</button></div></div></div>
+</section>
+<section id="tab-templates" hidden><div class="grid2">
+ <div class="panel"><h2>Questionnaire Templates</h2><p class="help">Start from the pilot template or create your own. Editing a template will not change questionnaires already assigned.</p><button id="template-new" class="btn primary">+ New Template</button><div id="template-list"></div></div>
+ <div class="panel"><h2 id="template-editor-heading">Edit Questionnaire</h2><div class="field"><label>Name</label><input id="template-name" maxlength="140"></div><div class="field" style="margin-top:10px"><label>Description</label><textarea id="template-description" maxlength="2000"></textarea></div><h3 style="margin-top:16px">Questions</h3><div id="questions"></div><div class="actions"><button class="btn" id="question-add">+ Add Question</button><button class="btn primary" id="template-save">Save Questionnaire</button></div></div>
+</div></section>
+<section id="tab-campaigns" hidden>
+<div class="grid2">
+ <div class="panel"><h2>New Survey Request</h2><p class="help">Select items from Item Catalog first, then choose a questionnaire and pilot administrator recipients. Assignments are tracked per item and person.</p>
+ <div class="field"><label>Request Name</label><input id="campaign-name" maxlength="140" placeholder="TOY Smartkeys - Build Verification"></div>
+ <div class="field" style="margin-top:9px"><label>Questionnaire</label><select id="campaign-template"></select></div>
+ <div class="field" style="margin-top:9px"><label>Due Date (optional)</label><input id="campaign-date" type="date"></div>
+ <div style="margin:12px 0"><strong>Assign to (admin pilot)</strong><div id="admin-assign-list"></div></div>
+ <div class="notice" id="assignment-selection">No items selected. Choose items on the Item Catalog tab.</div>
+ <button class="btn primary" id="campaign-create">Create Survey Requests</button><p class="help" style="margin-top:8px">Pilot limit: 125 items, 3 admins, maximum 250 assignments per request.</p></div>
+ <div class="panel"><h2>Request Groups</h2><div id="campaign-list"></div></div>
+</div>
+<div class="panel"><div class="heading" style="margin:0 0 11px"><h2 style="margin:0">Survey Reporting</h2><div class="actions"><select id="report-status"><option value="">All statuses</option><option>PENDING</option><option>IN_PROGRESS</option><option>SUBMITTED</option><option>NEEDS_CORRECTION</option><option>VERIFIED</option></select><button class="btn" id="report-export">Export CSV</button></div></div>
+<div class="table-wrap"><table><thead><tr><th>Item</th><th>SKU Group</th><th>Request</th><th>Assigned To</th><th>Status</th><th>Due</th><th>Submitted</th><th>Action</th></tr></thead><tbody id="report-body"></tbody></table></div></div>
+</section>
+<section id="tab-mine" hidden><div class="panel"><h2>My Assigned Surveys</h2><p class="help">This pilot only delivers requests to administrators. Employee notifications are intentionally not enabled yet.</p><div id="mine-list"></div></div></section>
+</main></div>
+<div id="modal-overlay" class="overlay" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="dialog-head"><div><h2 id="modal-title">Item Details</h2><div id="modal-subtitle" class="help"></div></div><button id="modal-close" class="btn">Close</button></div><div id="modal-body"></div></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="js/config.js"></script>
+<script src="js/item-process-verification.js?v=pilot-20261216-1"></script><script src="js/task-tracker-navigation.js?v=item-process-pilot-20261216-1"></script>
+<script src="js/employee-session-watch.js?v=device-login-20260925-1"></script>
+</body></html>
