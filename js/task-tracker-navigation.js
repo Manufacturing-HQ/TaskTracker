@@ -57,9 +57,10 @@
     },
     project_dashboard: {
       label: "Project Dashboard",
-      href: "work-hub.html#routines",
+      href: "work-hub.html#mywork",
       pages: ["work-hub.html","weekly-reviews.html"],
       children: [
+        ["My Work","work-hub.html#mywork"],
         ["Daily & Weekly","work-hub.html#routines"],
         ["Projects","work-hub.html#projects"],
         ["Task Queue","work-hub.html#queue"],
@@ -258,16 +259,6 @@
     return { memoCount, ...groups };
   }
 
-  async function markNavigationNotificationsRead(rows) {
-    const token = sessionStorage.getItem(sessionKey);
-    if (!token || !rows?.length) return;
-    await Promise.all(rows.map((n) => rpc("mark_notification_read", {
-      p_session_token: token,
-      p_notification_id: n.notification_id,
-      p_mark_all: false
-    })));
-  }
-
   async function refreshNavigationBadges(shared) {
     if (!shared) return;
     const state = await loadNavigationNotificationState();
@@ -287,31 +278,6 @@
     setNavBadge(projectLink, sub?.hidden ? 0 : state.projects.length);
     setNavBadge(queueLink, sub?.hidden ? 0 : state.queue.length);
 
-    const bindChild = (link, rows) => {
-      if (!link) return;
-      link._ttNotificationRows = rows || [];
-      if (link.dataset.notificationReadBound) return;
-      link.dataset.notificationReadBound = "1";
-      link.addEventListener("click", async (event) => {
-        const currentRows = Array.isArray(link._ttNotificationRows) ? link._ttNotificationRows : [];
-        if (!currentRows.length) return;
-        event.preventDefault();
-        const href = link.getAttribute("href");
-        try {
-          await markNavigationNotificationsRead(currentRows);
-          link._ttNotificationRows = [];
-          setNavBadge(link, 0);
-          window.dispatchEvent(new CustomEvent("tasktracker:notifications-changed"));
-          if (href) window.location.href = href;
-        } catch (error) {
-          console.warn("Could not mark navigation notifications read:", error?.message || error);
-          if (href) window.location.href = href;
-        }
-      });
-    };
-
-    bindChild(projectLink, state.projects);
-    bindChild(queueLink, state.queue);
   }
 
   function currentSectionKey() {
