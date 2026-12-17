@@ -92,6 +92,19 @@
     return data;
   }
 
+
+  // Retry at most once for read-only RPCs canceled by PostgreSQL.
+  // Never retry writes automatically: a timed-out write needs outcome verification.
+  const isTransientReadTimeout = error => /canceling statement due to statement timeout|statement timeout|57014/i.test(String(error?.message || error || ""));
+  async function retryRead(name,args={}){
+    try { return await rpc(name,args); }
+    catch(error) {
+      if(!isTransientReadTimeout(error)) throw error;
+      await new Promise(resolve=>setTimeout(resolve,550));
+      return rpc(name,args);
+    }
+  }
+
   const can=(code)=>permissionFlags?.[code]===true;
 
   function applyPermissionUi(){
@@ -453,7 +466,7 @@
   }
 
   async function loadData(){
-    payload=await rpc("get_sales_order_dashboard",{p_session_token:token});
+    payload=await retryRead("get_sales_order_dashboard",{p_session_token:token});
     rows=Array.isArray(payload?.rows)?payload.rows:[];
 
     const validKeys=new Set(rows.filter(r=>r.reviewed).map(keyOf));
@@ -673,7 +686,7 @@
 
   async function fetchDetail(){
     if(!detailKey) return;
-    detailData=await rpc("get_sales_order_line_detail",{
+    detailData=await retryRead("get_sales_order_line_detail",{
       p_session_token:token,
       p_sales_order_internal_id:detailKey.id,
       p_line_unique_key:detailKey.key

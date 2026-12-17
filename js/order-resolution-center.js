@@ -43,6 +43,19 @@
   const ticketDrafts=new Map(),expandedTickets=new Set();
   const token=()=>sessionStorage.getItem(config.sessionStorageKey);
   async function rpc(name,args={}){const t=token();if(!t)throw Error("Sign in again to continue.");const {data,error}=await client.rpc(name,{p_session_token:t,...args});if(error)throw Error(error.message||"Request failed.");return data;}
+
+  // Retry at most once for read-only RPCs canceled by PostgreSQL.
+  // Never retry writes automatically: a timed-out write needs outcome verification.
+  const isTransientReadTimeout = error => /canceling statement due to statement timeout|statement timeout|57014/i.test(String(error?.message || error || ""));
+  async function retryRead(name,args={}){
+    try { return await rpc(name,args); }
+    catch(error) {
+      if(!isTransientReadTimeout(error)) throw error;
+      await new Promise(resolve=>setTimeout(resolve,550));
+      return rpc(name,args);
+    }
+  }
+
   function message(text="",kind="info",id="message"){const e=$(id);e.textContent=text;e.dataset.kind=kind;e.hidden=!text;}
   function fail(error,id="message"){message(error?.message||String(error),"error",id);}
   // Keep the persisted status key for existing records and RPC compatibility.
@@ -121,7 +134,7 @@
   async function load(includeHistory=wantsHistory()){
     const serial=++loadSerial;$("refresh").disabled=true;
     try{
-      const payload=await rpc("get_order_resolution_center",{p_include_history:includeHistory});
+      const payload=await retryRead("get_order_resolution_center",{p_include_history:includeHistory});
       if(serial!==loadSerial)return false;
       if(payload?.viewer?.can_view!==true)throw Error("Order Resolution Center view access is required.");
       rows=Array.isArray(payload.rows)?payload.rows:[];assignees=Array.isArray(payload.assignees)?payload.assignees:[];viewer=payload.viewer;hasHistory=includeHistory;writeStale=false;retailHistory?.invalidate();
@@ -559,7 +572,7 @@
     buildFields(r);$("issue-history").innerHTML=empty("Loading history...");
     if(!$("issue-dialog").open)$("issue-dialog").showModal();
     try{
-      const events=await rpc("get_order_resolution_history",{p_issue_id:id});
+      const events=await retryRead("get_order_resolution_history",{p_issue_id:id});
       if(editing?.id!==id||!$("issue-dialog").open)return;
       $("issue-history").innerHTML=events?.length?events.map(e=>{
         const changes=changeSummary(e.changes||{});

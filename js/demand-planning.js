@@ -66,6 +66,19 @@
     return data;
   }
 
+
+  // Retry at most once for read-only RPCs canceled by PostgreSQL.
+  // Never retry writes automatically: a timed-out write needs outcome verification.
+  const isTransientReadTimeout = error => /canceling statement due to statement timeout|statement timeout|57014/i.test(String(error?.message || error || ""));
+  async function retryRead(name,args={}){
+    try { return await rpc(name,args); }
+    catch(error) {
+      if(!isTransientReadTimeout(error)) throw error;
+      await new Promise(resolve=>setTimeout(resolve,550));
+      return rpc(name,args);
+    }
+  }
+
   const can = (code) => permissionFlags?.[code] === true;
 
   function applyPermissionUi() {
@@ -495,7 +508,7 @@
     $("modal-item-name").textContent=row?.item_name||"Item Detail";
     $("modal-item-meta").textContent="Loading...";
     try {
-      currentDetail=await rpc("get_demand_item_detail",{p_session_token:token,p_item_id:itemId});
+      currentDetail=await retryRead("get_demand_item_detail",{p_session_token:token,p_item_id:itemId});
       renderModalDetail();
     } catch (error) {
       $("modal-loading").textContent=error.message;
@@ -674,7 +687,7 @@
       if (!result?.success) throw new Error(result?.error||"Unable to stage Work Orders.");
       setMessage(result.inserted_count+" Work Order row(s) staged for "+result.item_name+".","success");
       await loadData();
-      currentDetail=await rpc("get_demand_item_detail",{p_session_token:token,p_item_id:currentItemId});
+      currentDetail=await retryRead("get_demand_item_detail",{p_session_token:token,p_item_id:currentItemId});
       renderModalDetail();
     } finally {
       $("stage-submit").disabled=false;
@@ -867,9 +880,9 @@
 
   async function loadData() {
     const [b,rows,queue]=await Promise.all([
-      rpc("get_demand_planning_bootstrap",{p_session_token:token}),
-      rpc("get_demand_planning_results",{p_session_token:token}),
-      rpc("get_demand_work_order_staging_queue",{p_session_token:token,p_include_imported:false})
+      retryRead("get_demand_planning_bootstrap",{p_session_token:token}),
+      retryRead("get_demand_planning_results",{p_session_token:token}),
+      retryRead("get_demand_work_order_staging_queue",{p_session_token:token,p_include_imported:false})
     ]);
     bootstrap=b||{};
     demandRows=Array.isArray(rows)?rows:[];
